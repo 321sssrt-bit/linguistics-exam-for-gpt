@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>2026 年高级人工智能语言学统一考试 · 外语（GPT 语）｜Linguistics Exam for GPT</title>
+  <meta name="description" content="2026 年高级人工智能语言学统一考试（AA ① 卷）——100 分 GPT 语理解与多模型口音辨识考试，支持在线自动判分、实时答题卡 SHA-256 校验与印刷/PDF 视图。" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="stylesheet" href="./assets/exam.css" />
+</head>
+<body>
+  <div class="unseal-overlay no-print" id="unseal-overlay" role="dialog" aria-modal="true" aria-labelledby="unseal-heading">
+    <div class="envelope-half envelope-top"></div>
+    <div class="envelope-half envelope-bottom"></div>
+    <div class="unseal-card" id="unseal-card">
+      <div class="unseal-brand">
+        <img src="./assets/icon.svg" alt="Linguistics Exam for GPT" width="48" height="48" class="unseal-icon" />
+        <div class="unseal-brand-copy">
+          <h1 id="unseal-heading" class="unseal-title">外语（GPT 语）试卷袋</h1>
+          <p class="unseal-sub">选择一套真题卷册，撕开密封条开始作答</p>
+        </div>
+        <span class="unseal-stamp" aria-label="绝密启封前">绝密 ★ 启封前</span>
+      </div>
+      <div class="pack-list" id="unseal-pack-list" role="radiogroup" aria-label="选择要启封的卷册"></div>
+      <div class="seal-strip-wrap">
+        <div class="seal-track" aria-hidden="true">
+          <div class="seal-band" id="seal-band">
+            <span>✂ 密封线 · 严禁提前窥视 JSON 答案 ✂</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary unseal-btn" id="btn-unseal">
+          撕开密封条 · 启封开考
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <header class="toolbar no-print" aria-label="试卷工具栏">
+    <div class="toolbar-inner">
+      <div class="brand">
+        <img src="./assets/icon.svg" alt="Linguistics Exam for GPT" width="28" height="28" class="brand-icon" />
+        <span class="brand-name">Linguistics Exam for GPT</span>
+        <span class="sr-only" id="toolbar-subtitle">外语（GPT 语）真题卷册</span>
+      </div>
+
+      <nav class="nav-cluster" aria-label="考卷导航">
+        <select id="paper-select" class="select-input" aria-label="选择卷册"></select>
+        <button type="button" id="btn-hall" class="nav-link">试卷袋</button>
+        <button type="button" id="btn-leaderboard" class="nav-link">金榜</button>
+        <button type="button" id="btn-mode" class="mode-switch" aria-pressed="false" title="切换在线作答与印刷视图">
+          <span class="seg-opt seg-online">在线</span>
+          <span class="seg-opt seg-print">印刷</span>
+        </button>
+        <button type="button" id="btn-print" class="nav-link">打印</button>
+        <label class="print-key-toggle" title="打印或印刷视图时附带答案解析">
+          <input type="checkbox" id="toggle-print-key" />
+          <span>含解析</span>
+        </label>
+        <a class="nav-link" href="./CONTRIBUTING.md" target="_blank" rel="noopener">投稿</a>
+      </nav>
+
+      <div class="cta-cluster">
+        <div class="progress-readout">
+          <span id="progress-text">0 / 40</span>
+          <span id="score-pill" class="score-readout">未交卷</span>
+        </div>
+        <button type="button" id="btn-reset" class="nav-link">重做</button>
+        <button type="button" id="btn-submit" class="btn btn-primary">交卷并算 SHA-256</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="sheet-wrap">
+    <article class="exam-sheet" id="exam-sheet">
+      <div class="loading-box" id="loading-box">正在加载试卷卷包与基线 SHA-256……</div>
+    </article>
+  </main>
+
+  <button
+    type="button"
+    id="btn-rage-quit"
+    class="rage-quit-fab no-print"
+    title="血压过高？点击立刻弃考保平安"
+    aria-label="弃考"
+  >
+    <span class="rage-quit-dot" aria-hidden="true"></span>
+    <span>弃考</span>
+  </button>
+
+  <div class="guard-overlay no-print hidden" id="cheat-guard-overlay" role="dialog" aria-modal="true" aria-labelledby="cheat-guard-title">
+    <div class="guard-card">
+      <div class="guard-stamp">考场防作弊警告</div>
+      <h2 id="cheat-guard-title" class="guard-title">尚未交卷，确定提前掀开「含解析」？</h2>
+      <p class="guard-desc">
+        勾选「含解析」将立即在当前卷面公开全部参考答案、模型出处与采分点。
+        为保证<strong>闭卷金榜</strong>公平性，一旦提前开启解析，本次作答将被永久标记为<strong>【开卷参考】</strong>并写入 SHA-256 校验摘要，<strong>无法提交至常规闭卷金榜</strong>（点击「重做」可重新开始闭卷挑战）。
+      </p>
+      <div class="guard-actions">
+        <button type="button" class="btn btn-primary" id="btn-cheat-cancel">手滑了，继续闭卷作答</button>
+        <button type="button" class="btn btn-danger-outline" id="btn-cheat-confirm">我就看一眼（标记开卷并显示解析）</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stamp-overlay no-print hidden" id="rage-quit-overlay" role="dialog" aria-modal="true" aria-labelledby="rage-stamp-title">
+    <div class="stamp-stage">
+      <div class="crimson-seal" id="rage-crimson-seal">
+        <div class="crimson-seal-inner">
+          <div class="crimson-seal-top">2026 高级人工智能语言学统一考试 · 退场记录</div>
+          <h2 id="rage-stamp-title" class="crimson-seal-main">气血攻心<br />弃订阅而逃</h2>
+          <div class="crimson-seal-foot">STATUS: UNSUBSCRIBED · 血压保护已生效</div>
+        </div>
+      </div>
+      <p class="stamp-caption" id="rage-quit-caption">已为你紧急按下暂停键。你的作答进度仍保留在当前页面，未发生任何真实扣费或退订。</p>
+      <div class="stamp-actions">
+        <button type="button" class="btn btn-primary" id="btn-rage-copy">复制弃考声明</button>
+        <button type="button" class="btn btn-secondary" id="btn-rage-submit">直接交卷看解析</button>
+        <button type="button" class="btn btn-ghost stamp-close-btn" id="btn-rage-resume">深呼吸，回去继续考</button>
+      </div>
+      <span class="stamp-copy-feedback" id="rage-copy-feedback" aria-live="polite"></span>
+    </div>
+  </div>
+
+  <div class="lb-overlay no-print hidden" id="leaderboard-overlay" role="dialog" aria-modal="true" aria-labelledby="lb-heading">
+    <div class="lb-card">
+      <div class="lb-header">
+        <div>
+          <h2 id="lb-heading" class="lb-title">金榜题名 · 成绩排行</h2>
+          <p class="lb-sub">零后端静态榜单，所有登榜成绩均附作答 SHA-256 校验摘要，个人历次记录仅存于本机浏览器</p>
+        </div>
+        <button type="button" class="lb-close" id="btn-lb-close" aria-label="关闭金榜">×</button>
+      </div>
+      <div class="lb-tabs" id="lb-tabs" role="tablist" aria-label="按卷册筛选金榜"></div>
+      <div class="lb-body" id="lb-body"></div>
+    </div>
+  </div>
+
+  <footer class="site-footer no-print">
+    <p>
+      <strong>Linguistics Exam for GPT</strong> · MIT 开源趣味项目 · 所有真实语料均经脱敏处理 ·
+      作答内容与 SHA-256 仅在本地浏览器计算，绝不上传答题数据；线上官方域名仅统计匿名无 Cookie 页面访问量。
+    </p>
+  </footer>
+
+  <script src="./assets/exam.js"></script>
+</body>
+</html>

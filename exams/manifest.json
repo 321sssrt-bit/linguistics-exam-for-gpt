@@ -1,0 +1,11 @@
+{
+  "papers": [
+    {
+      "id": "zebro",
+      "title": "Zebro 卷（A 卷 · AA ① 卷）",
+      "shortTitle": "Zebro 卷 · AA ① 卷",
+      "author": "@monoumaru (Zebro)",
+      "file": "exams/zebro.json"
+    }
+  ]
+}
