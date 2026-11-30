@@ -2,10 +2,6 @@
   <img src="assets/banner-6524-lightbox.png" alt="Linguistics Exam for GPT — Zebro Edition" width="760" />
 </p>
 
-<p align="center">
-  <img src="assets/icon.svg" alt="Linguistics Exam for GPT mark" width="44" height="44" />
-</p>
-
 <h1 align="center">Linguistics Exam for GPT</h1>
 
 <p align="center">

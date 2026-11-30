@@ -2,10 +2,6 @@
   <img src="assets/banner-6524-zh-lightbox.png" alt="GPT 语理解考试 · Zebro 卷" width="760" />
 </p>
 
-<p align="center">
-  <img src="assets/icon.svg" alt="GPT 语理解考试标志" width="44" height="44" />
-</p>
-
 <h1 align="center">GPT 语理解考试（Linguistics Exam for GPT）</h1>
 
 <p align="center">
