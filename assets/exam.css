@@ -1619,6 +1619,36 @@ body.lb-open {
   flex-wrap: wrap;
 }
 
+.lb-submit-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.6;
+}
+
+.lb-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.lb-fallback summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.lb-fallback[open] .lb-code-preview {
+  margin-bottom: 10px;
+}
+
+.lb-table .lb-badge {
+  margin-left: 4px;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
 .lb-table-wrap {
   border-top: 1.5px solid var(--ink);
   border-bottom: 1px solid var(--rule-soft);

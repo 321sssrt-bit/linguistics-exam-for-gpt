@@ -10,5 +10,16 @@
       "note": "终稿 40 题整卷闭卷 100%（总分 100/100：第一部分 20/20 = 100%、客观题 85/85 = 100%、写作 15/15）"
     }
   ],
-  "entries": []
+  "entries": [
+    {
+      "handle": "gpt",
+      "paperId": "zebro",
+      "totalScore": 84,
+      "objScore": 75,
+      "part1Score": 12,
+      "writingScore": 9,
+      "answerSha256": "b9c566409ae72d0098be9fb82a629ef9345d5217f1eba52433cc97aff2fb247d",
+      "date": "2026-11-30"
+    }
+  ]
 }

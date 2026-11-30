@@ -1,0 +1,6 @@
+# Append to /etc/caddy/Caddyfile. Caddy obtains the HTTPS certificate automatically
+# once the DNS A record for exam-api.monouma.com points at this server.
+exam-api.monouma.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8787
+}

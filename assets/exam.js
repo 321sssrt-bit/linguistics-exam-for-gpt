@@ -1,6 +1,14 @@
 (() => {
   const LOCAL_SCORES_KEY = "gpt_exam_local_scores_v1";
   const GITHUB_ISSUES_NEW_URL = "https://github.com/321sssrt-bit/linguistics-exam-for-gpt/issues/new";
+  const OWNER_TOKEN_KEY = "gpt_exam_lb_owner_token_v1";
+  // Online leaderboard API (server/leaderboard-server.mjs). Configured via
+  // <meta name="leaderboard-api"> in index.html; empty disables it and falls
+  // back to the static exams/leaderboard.json + GitHub Issue flow.
+  const LB_API_BASE = (() => {
+    const meta = document.querySelector('meta[name="leaderboard-api"]');
+    return meta && meta.content ? meta.content.trim().replace(/\/+$/, "") : "";
+  })();
 
   const state = {
     manifest: [],
@@ -15,10 +23,15 @@
     printMode: false,
     printWithKey: false,
     candidate: { name: "", seat: "", room: "" },
-    leaderboard: { benchmarks: [], entries: [] },
+    // online[paperId] = { entries, total }; pinned = this session's confirmed submissions;
+    // reqSeq / appliedSeq / minValidSeq order GET responses per paper (stale ones are dropped).
+    leaderboard: { benchmarks: [], staticEntries: [], online: {}, pinned: {}, reqSeq: {}, appliedSeq: {}, minValidSeq: {} },
+    lbSubmit: { pending: false, message: "", fallbackOpen: false },
     leaderboardLoaded: false,
     leaderboardError: "",
     leaderboardTabPaperId: null,
+    leaderboardApiOk: false,
+    leaderboardApiError: "",
     currentAttemptId: null,
     lastSubmission: null,
     activeCloze: null,
@@ -137,67 +150,11 @@
       .replace(/`([^`]+)`/g, "<code>$1</code>");
   }
 
-  function getAllObjectiveQuestions(paper) {
-    const out = [];
-    for (const sec of paper.sections) {
-      for (const sub of sec.subsections) {
-        if (sub.type === "writing") continue;
-        if (sub.questions) {
-          for (const q of sub.questions) out.push({ ...q, sectionId: sec.id, subType: sub.type });
-        }
-        if (sub.passages) {
-          for (const p of sub.passages) {
-            for (const q of p.questions) out.push({ ...q, sectionId: sec.id, subType: sub.type });
-          }
-        }
-      }
-    }
-    return out.sort((a, b) => a.number - b.number);
-  }
-
-  function getWritingSubsection(paper) {
-    for (const sec of paper.sections) {
-      for (const sub of sec.subsections) {
-        if (sub.type === "writing") return { section: sec, sub };
-      }
-    }
-    return null;
-  }
+  // Grading lives in assets/grading.js so the leaderboard server can reuse it verbatim.
+  const { getAllObjectiveQuestions } = window.ExamGrading;
 
   function computeGrade() {
-    const safeNum = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-    const qs = getAllObjectiveQuestions(state.paper);
-    let objScore = 0;
-    let objMax = 0;
-    const bySection = {};
-    for (const sec of state.paper.sections) {
-      bySection[sec.id] = { title: sec.shortTitle || sec.title, earned: 0, max: safeNum(sec.score) };
-    }
-    for (const q of qs) {
-      const pts = safeNum(q.points);
-      objMax += pts;
-      if (state.answers[q.number] === q.answer) {
-        objScore += pts;
-        if (bySection[q.sectionId]) bySection[q.sectionId].earned += pts;
-      }
-    }
-    let writingEarned = 0;
-    let writingMax = 0;
-    const wInfo = getWritingSubsection(state.paper);
-    if (wInfo) {
-      for (const item of wInfo.sub.rubric) {
-        const pts = safeNum(item.points);
-        writingMax += pts;
-        if (state.rubricChecked[item.id]) {
-          writingEarned += pts;
-          if (bySection[wInfo.section.id]) bySection[wInfo.section.id].earned += pts;
-        }
-      }
-    }
-    const total = objScore + writingEarned;
-    const totalMax = objMax + writingMax;
-    const answerString = qs.map((q) => state.answers[q.number] || "-").join("");
-    return { objScore, objMax, writingEarned, writingMax, total, totalMax, bySection, answerString, totalCount: qs.length };
+    return window.ExamGrading.gradePaper(state.paper, state.answers, state.rubricChecked);
   }
 
   function getRank(total) {
@@ -751,9 +708,9 @@
     }
   }
 
+  // Same rules as the leaderboard server (assets/grading.js), so what you see is what gets listed.
   function normalizeHandle(raw) {
-    const trimmed = String(raw || "").trim();
-    return trimmed || "匿名考生";
+    return window.ExamGrading.cleanHandle(raw) || "匿名考生";
   }
 
   function formatDateYmd(dateObj) {
@@ -833,6 +790,8 @@
       peekedAnswers: Boolean(state.peekedAnswers),
       rageQuit: Boolean(state.rageQuit),
       answerSha256: ansHash,
+      answerString: g.answerString,
+      rubricIds: Object.keys(state.rubricChecked).filter((id) => state.rubricChecked[id]),
       paperSha256: state.paperSha256,
       date: formatDateYmd(now),
       timestamp: now.getTime(),
@@ -850,22 +809,203 @@
     return record;
   }
 
-  async function loadLeaderboard() {
+  async function fetchJson(url, options = {}) {
+    const { timeoutMs, ...fetchOptions } = options;
+    const ctrl = timeoutMs && typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    let resp;
+    let text;
     try {
-      const resp = await fetch("./exams/leaderboard.json", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      state.leaderboard = {
-        benchmarks: Array.isArray(data.benchmarks) ? data.benchmarks : [],
-        entries: Array.isArray(data.entries) ? data.entries : [],
-      };
-      state.leaderboardLoaded = true;
+      // The timeout covers headers AND body: a server that stalls mid-response still times out.
+      resp = await fetch(url, ctrl ? { ...fetchOptions, signal: ctrl.signal } : fetchOptions);
+      text = await resp.text();
+    } catch (err) {
+      const netErr = new Error(err && err.name === "AbortError" ? "连接超时" : "网络错误");
+      netErr.network = true;
+      throw netErr;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (_) {
+      data = null;
+    }
+    if (!resp.ok) {
+      const err = new Error((data && data.message) || `HTTP ${resp.status}`);
+      err.status = resp.status;
+      err.code = data && data.error;
+      throw err;
+    }
+    return data;
+  }
+
+  const LB_API_TIMEOUT_MS = 6000;
+
+  // Same order as the server: total, part 1, objective, then earliest first.
+  function compareLeaderboardEntries(a, b) {
+    if ((b.totalScore || 0) !== (a.totalScore || 0)) return (b.totalScore || 0) - (a.totalScore || 0);
+    if ((b.part1Score || 0) !== (a.part1Score || 0)) return (b.part1Score || 0) - (a.part1Score || 0);
+    if ((b.objScore || 0) !== (a.objScore || 0)) return (b.objScore || 0) - (a.objScore || 0);
+    return String(a.submittedAt || a.date || "").localeCompare(String(b.submittedAt || b.date || ""));
+  }
+
+  // Hand-curated entries (exams/leaderboard.json) + benchmarks. Local file, loads fast.
+  async function loadStaticLeaderboard() {
+    try {
+      const data = await fetchJson("./exams/leaderboard.json", { cache: "no-store" });
+      state.leaderboard.benchmarks = Array.isArray(data.benchmarks) ? data.benchmarks : [];
+      state.leaderboard.staticEntries = (Array.isArray(data.entries) ? data.entries : [])
+        .filter(Boolean)
+        .map((e) => ({ ...e, source: "manual" }));
       state.leaderboardError = "";
     } catch (err) {
-      state.leaderboard = { benchmarks: [], entries: [] };
-      state.leaderboardLoaded = false;
       state.leaderboardError = err && err.message ? err.message : "无法读取金榜数据";
     }
+    state.leaderboardLoaded = true;
+  }
+
+  // Overlay this session's confirmed submissions on a server snapshot (pins are kept for
+  // the whole session, so no snapshot order can hide or roll back our own result), then
+  // keep only the top LB_ONLINE_LIMIT rows, exactly like the server's page.
+  function applyPinnedEntries(paperId, entries) {
+    const pins = state.leaderboard.pinned[paperId] || {};
+    const out = entries.slice();
+    for (const id of Object.keys(pins)) {
+      const pin = pins[id];
+      const idx = out.findIndex((e) => e.id === id);
+      if (idx < 0) out.push(pin);
+      else if (String(out[idx].submittedAt) < String(pin.submittedAt)) out[idx] = pin;
+    }
+    return out.sort(compareLeaderboardEntries).slice(0, LB_ONLINE_LIMIT);
+  }
+
+  // Server-regraded entries for one paper (top N + total). Never blocks the static board.
+  async function loadOnlineLeaderboard(paperId) {
+    if (!LB_API_BASE) {
+      state.leaderboardApiOk = false;
+      state.leaderboardApiError = "";
+      return;
+    }
+    const lb = state.leaderboard;
+    const seq = (lb.reqSeq[paperId] = (lb.reqSeq[paperId] || 0) + 1);
+    // A response is stale if a newer GET was already applied, or a POST succeeded after it was sent.
+    const isStale = () => seq <= (lb.appliedSeq[paperId] || 0) || seq < (lb.minValidSeq[paperId] || 0);
+    try {
+      const data = await fetchJson(`${LB_API_BASE}/api/leaderboard?paperId=${encodeURIComponent(paperId)}`, {
+        credentials: "omit",
+        cache: "no-store",
+        timeoutMs: LB_API_TIMEOUT_MS,
+      });
+      if (isStale()) return;
+      lb.appliedSeq[paperId] = seq;
+      // Sent after our last confirmed POST: the server is authoritative again (e.g. an admin deletion).
+      if (seq >= (lb.minValidSeq[paperId] || 0)) delete lb.pinned[paperId];
+      const entries = (Array.isArray(data.entries) ? data.entries : []).map((e) => ({ ...e, source: "online" }));
+      state.leaderboard.online[paperId] = {
+        entries: applyPinnedEntries(paperId, entries),
+        total: Number.isFinite(data.total) ? data.total : entries.length,
+      };
+      state.leaderboardApiOk = true;
+      state.leaderboardApiError = "";
+    } catch (err) {
+      if (isStale()) return;
+      lb.appliedSeq[paperId] = seq;
+      state.leaderboardApiOk = false;
+      state.leaderboardApiError = (err && err.message) || "网络错误";
+    }
+  }
+
+  // Two rows are the "same result" only if handle, hash and every score match.
+  function leaderboardEntryKey(e) {
+    return [String(e.handle).toLowerCase(), e.answerSha256, e.totalScore, e.objScore, e.part1Score, e.writingScore].join("|");
+  }
+
+  function getVisibleManualEntries(paperId, online) {
+    const seen = new Set(online.map(leaderboardEntryKey));
+    return state.leaderboard.staticEntries.filter((e) => e.paperId === paperId && !seen.has(leaderboardEntryKey(e)));
+  }
+
+  // Merged board for one paper. When the server holds more online entries than it
+  // returned, manual rows below the last returned online row are omitted, because
+  // their true position is unknown.
+  function getPaperBoard(paperId) {
+    const snap = state.leaderboard.online[paperId] || { entries: [], total: 0 };
+    const online = snap.entries;
+    let manual = getVisibleManualEntries(paperId, online);
+    const truncated = snap.total > online.length;
+    if (truncated && online.length) {
+      const last = online.slice().sort(compareLeaderboardEntries)[online.length - 1];
+      manual = manual.filter((m) => compareLeaderboardEntries(m, last) < 0);
+    }
+    return {
+      entries: online.concat(manual).sort(compareLeaderboardEntries),
+      truncated,
+      onlineTotal: snap.total,
+    };
+  }
+
+  // Rank text for a confirmed submission. Inside the loaded top N the merged table
+  // position is exact; beyond it we only know the server's online rank.
+  function describeRank(entry, onlineRank) {
+    if (onlineRank <= LB_ONLINE_LIMIT) {
+      const pos = getPaperBoard(entry.paperId).entries.findIndex((e) => e.id === entry.id) + 1;
+      if (pos > 0) return `第 ${pos} 名`;
+    }
+    return `在线第 ${onlineRank} 名（榜单仅显示前 ${LB_ONLINE_LIMIT} 名）`;
+  }
+
+  const LB_ONLINE_LIMIT = 200; // must match the server's GET page size
+
+  function recordOnlineSubmission(entry, onlineRank, created) {
+    const paperId = entry.paperId;
+    const lb = state.leaderboard;
+    lb.minValidSeq[paperId] = (lb.reqSeq[paperId] || 0) + 1; // GETs sent before now are stale
+    const row = { ...entry, source: "online" };
+    if (onlineRank <= LB_ONLINE_LIMIT) {
+      state.leaderboard.pinned[paperId] = { ...(state.leaderboard.pinned[paperId] || {}), [entry.id]: row };
+    }
+    const snap = state.leaderboard.online[paperId] || { entries: [], total: 0 };
+    const alreadyCounted = snap.entries.some((e) => e.id === entry.id);
+    state.leaderboard.online[paperId] = {
+      entries: onlineRank <= LB_ONLINE_LIMIT ? applyPinnedEntries(paperId, snap.entries) : snap.entries,
+      total: Math.max(snap.total + (created && !alreadyCounted ? 1 : 0), onlineRank),
+    };
+  }
+
+  function getOwnerToken() {
+    try {
+      let token = window.localStorage.getItem(OWNER_TOKEN_KEY);
+      if (!token || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+        const bytes = new Uint8Array(24);
+        window.crypto.getRandomValues(bytes);
+        token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        window.localStorage.setItem(OWNER_TOKEN_KEY, token);
+      }
+      return token;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  async function submitToOnlineLeaderboard(record, handle) {
+    return fetchJson(`${LB_API_BASE}/api/submissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit",
+      timeoutMs: LB_API_TIMEOUT_MS * 2,
+      body: JSON.stringify({
+        paperId: record.paperId,
+        handle,
+        answers: record.answerString,
+        rubric: record.rubricIds || [],
+        peekedAnswers: Boolean(record.peekedAnswers),
+        answerSha256: record.answerSha256,
+        totalScore: record.totalScore,
+        ownerToken: getOwnerToken(),
+      }),
+    });
   }
 
   function buildLeaderboardEntryJson(record, handleOverride) {
@@ -909,6 +1049,7 @@
 
   function renderLeaderboardModal() {
     if (!els.lbTabs || !els.lbBody) return;
+    const handleHadFocus = Boolean(document.activeElement && document.activeElement.id === "lb-handle-input");
     const activePaperId = getActiveLeaderboardPaperId();
     const papers = state.manifest.length
       ? state.manifest
@@ -930,9 +1071,12 @@
       .join("");
 
     els.lbTabs.querySelectorAll("[data-lb-paper]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.leaderboardTabPaperId = btn.dataset.lbPaper;
+      btn.addEventListener("click", async () => {
+        const paperId = btn.dataset.lbPaper;
+        state.leaderboardTabPaperId = paperId;
         renderLeaderboardModal();
+        await loadOnlineLeaderboard(paperId);
+        if (getActiveLeaderboardPaperId() === paperId) renderLeaderboardModal();
       });
     });
 
@@ -945,19 +1089,22 @@
     const latestPlayer = liveAttempt || paperLocal[0] || null;
 
     const benchmarks = (state.leaderboard.benchmarks || []).filter((b) => b.paperId === activePaperId);
-    const entries = (state.leaderboard.entries || [])
-      .filter((e) => e && e.paperId === activePaperId)
-      .slice()
-      .sort((a, b) => {
-        if ((b.totalScore || 0) !== (a.totalScore || 0)) return (b.totalScore || 0) - (a.totalScore || 0);
-        if ((b.part1Score || 0) !== (a.part1Score || 0)) return (b.part1Score || 0) - (a.part1Score || 0);
-        if ((b.objScore || 0) !== (a.objScore || 0)) return (b.objScore || 0) - (a.objScore || 0);
-        return String(a.date || "").localeCompare(String(b.date || ""));
-      });
+    const board = getPaperBoard(activePaperId);
+    const entries = board.entries;
+    const onlineCount = entries.filter((e) => e.source === "online").length;
+    const manualCount = entries.length - onlineCount;
+    const hasOnlineCache = Boolean(state.leaderboard.online[activePaperId]);
 
-    const errorHtml = state.leaderboardError
-      ? `<div class="lb-error">金榜静态数据加载失败（${esc(state.leaderboardError)}），仍可查看本地战绩与生成登榜 JSON。</div>`
-      : "";
+    const errorHtml = [
+      state.leaderboardError
+        ? `<div class="lb-error">金榜静态数据加载失败（${esc(state.leaderboardError)}），仍可查看本地战绩与生成登榜 JSON。</div>`
+        : "",
+      LB_API_BASE && state.leaderboardApiError
+        ? `<div class="lb-error">${hasOnlineCache
+            ? `在线金榜刷新失败（${esc(state.leaderboardApiError)}），下表保留上次加载的成绩。`
+            : `在线金榜暂时连不上（${esc(state.leaderboardApiError)}），下表只显示人工核验记录。`}</div>`
+        : "",
+    ].join("");
 
     const benchHtml = benchmarks.length
       ? `
@@ -1015,11 +1162,31 @@
       const entryObj = buildLeaderboardEntryJson(liveAttempt, initialHandle);
       const entryJsonText = JSON.stringify(entryObj, null, 2);
       const issueUrl = buildGithubIssueUrl(liveAttempt, entryObj);
+      // A pending submission keeps the online UI even if a background refresh fails meanwhile.
+      const onlineReady = Boolean(
+        LB_API_BASE && liveAttempt.answerString && (state.leaderboardApiOk || state.lbSubmit.pending),
+      );
+      const onlineNote = onlineReady
+        ? "服务器会用同一份试卷重新判分。提交内容：卷册 ID、署名、客观题作答串、写作自评勾选项、总分与作答 SHA-256（供服务器核对）、开卷标记和本机署名凭据；写作正文和准考证号不会上传。"
+        : `在线金榜暂不可用${state.leaderboardApiError ? `（${esc(state.leaderboardApiError)}）` : ""}，可复制 JSON 或通过 GitHub Issue 申请登榜。`;
+      const fallbackHtml = `
+        <pre class="lb-code-preview" id="lb-json-preview">${esc(entryJsonText)}</pre>
+        <div class="lb-submit-actions">
+          <button type="button" class="btn ${onlineReady ? "btn-secondary" : "btn-primary"} btn-sm" id="btn-lb-copy-json">复制登榜 JSON</button>
+          <a
+            class="btn btn-secondary btn-sm"
+            id="btn-lb-github-issue"
+            href="${esc(issueUrl)}"
+            target="_blank"
+            rel="noopener"
+          >提交 GitHub Issue 登榜 ↗</a>
+        </div>
+      `;
       submitHtml = `
         <section class="lb-section">
           <div class="lb-section-head">
-            <h3 class="lb-section-title">一键生成登榜申请</h3>
-            <span class="lb-section-meta">GITHUB ISSUE / PR JSON</span>
+            <h3 class="lb-section-title">${onlineReady ? "提交成绩上榜" : "一键生成登榜申请"}</h3>
+            <span class="lb-section-meta">${onlineReady ? "ONLINE · SERVER REGRADED" : "GITHUB ISSUE / PR JSON"}</span>
           </div>
           <div class="lb-submit-card">
             <div class="lb-handle-row">
@@ -1034,18 +1201,17 @@
               />
               <span>当前成绩：<strong>${liveAttempt.totalScore} / ${liveAttempt.totalMax}</strong></span>
             </div>
-            <pre class="lb-code-preview" id="lb-json-preview">${esc(entryJsonText)}</pre>
+            <p class="lb-submit-note">将以「<strong id="lb-handle-preview">${esc(entryObj.handle)}</strong>」上榜（最多 ${window.ExamGrading.HANDLE_MAX} 字，多余空白与尖括号会被去掉）。</p>
+            <p class="lb-submit-note">${onlineNote}</p>
             <div class="lb-submit-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-lb-copy-json">复制登榜 JSON</button>
-              <a
-                class="btn btn-secondary btn-sm"
-                id="btn-lb-github-issue"
-                href="${esc(issueUrl)}"
-                target="_blank"
-                rel="noopener"
-              >提交 GitHub Issue 登榜 ↗</a>
-              <span class="copy-feedback" id="lb-copy-feedback"></span>
+              ${onlineReady
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-lb-submit-online" ${state.lbSubmit.pending ? "disabled" : ""}>${state.lbSubmit.pending ? "服务器复核中…" : "直接提交上榜"}</button>`
+                : ""}
+              <span class="copy-feedback" id="lb-copy-feedback" aria-live="polite">${esc(state.lbSubmit.message)}</span>
             </div>
+            ${onlineReady
+              ? `<details class="lb-fallback" id="lb-fallback" ${state.lbSubmit.fallbackOpen ? "open" : ""}><summary>连不上服务器？备用：复制 JSON / GitHub Issue</summary>${fallbackHtml}</details>`
+              : fallbackHtml}
           </div>
         </section>
       `;
@@ -1072,7 +1238,7 @@
                 return `
                   <tr>
                     <td class="lb-rank-cell">#${i + 1}</td>
-                    <td><strong>${esc(e.handle)}</strong></td>
+                    <td><strong>${esc(e.handle)}</strong> <span class="lb-badge ${e.source === "online" ? "win" : ""}" title="${e.source === "online" ? "服务器按同一份试卷重新判分" : "维护者人工核验（仅有作答摘要）"}">${e.source === "online" ? "服务器复核" : "人工核验"}</span></td>
                     <td class="lb-score-cell">${esc(e.totalScore)}</td>
                     <td class="lb-score-cell">${esc(e.objScore)}</td>
                     <td class="lb-score-cell">${esc(e.part1Score)}</td>
@@ -1090,8 +1256,8 @@
     const communityHtml = `
       <section class="lb-section">
         <div class="lb-section-head">
-          <h3 class="lb-section-title">社区金榜（已核验）</h3>
-          <span class="lb-section-meta">${entries.length} 条记录 · exams/leaderboard.json</span>
+          <h3 class="lb-section-title">社区金榜</h3>
+          <span class="lb-section-meta">${board.truncated ? `在线共 ${board.onlineTotal} 条，仅显示前 ${LB_ONLINE_LIMIT} 名` : `${entries.length} 条记录`} · 服务器复核 ${onlineCount} · 人工核验 ${manualCount}</span>
         </div>
         ${communityTableHtml}
       </section>
@@ -1121,7 +1287,7 @@
           }).join("")}
         </div>
       `
-      : `<div class="lb-empty">本卷暂无本地交卷记录。交卷后将自动保存至当前浏览器，绝不上传。</div>`;
+      : `<div class="lb-empty">本卷暂无本地交卷记录。交卷后将自动保存至当前浏览器；只有你主动点「直接提交上榜」时才会上传。</div>`;
 
     const localHtml = `
       <section class="lb-section">
@@ -1138,16 +1304,28 @@
     els.lbBody.innerHTML = `${errorHtml}${benchHtml}${submitHtml}${communityHtml}${localHtml}`;
 
     const handleInput = document.getElementById("lb-handle-input");
+    const handlePreview = document.getElementById("lb-handle-preview");
     const jsonPreview = document.getElementById("lb-json-preview");
     const copyJsonBtn = document.getElementById("btn-lb-copy-json");
+    const onlineBtn = document.getElementById("btn-lb-submit-online");
     const issueLink = document.getElementById("btn-lb-github-issue");
     const copyFb = document.getElementById("lb-copy-feedback");
+    // Feedback lives in state so a re-render (e.g. a background refresh) never loses it.
+    const setFeedback = (text) => {
+      state.lbSubmit.message = text;
+      if (copyFb) copyFb.textContent = text;
+    };
 
-    if (liveAttempt && handleInput && jsonPreview && copyJsonBtn && issueLink) {
+    if (liveAttempt && handleInput && issueLink) {
+      if (handleHadFocus) {
+        handleInput.focus();
+        handleInput.setSelectionRange(handleInput.value.length, handleInput.value.length);
+      }
       const syncSubmissionOutput = () => {
         const entryObj = buildLeaderboardEntryJson(liveAttempt, handleInput.value);
         const text = JSON.stringify(entryObj, null, 2);
-        jsonPreview.textContent = text;
+        if (jsonPreview) jsonPreview.textContent = text;
+        if (handlePreview) handlePreview.textContent = entryObj.handle;
         issueLink.href = buildGithubIssueUrl(liveAttempt, entryObj);
         return text;
       };
@@ -1159,17 +1337,62 @@
         const candNameEl = document.getElementById("cand-name");
         if (candNameEl) candNameEl.value = handleInput.value;
         syncSubmissionOutput();
-        if (copyFb) copyFb.textContent = "";
+        if (!state.lbSubmit.pending) setFeedback("");
       });
-      copyJsonBtn.addEventListener("click", async () => {
-        const text = syncSubmissionOutput();
-        try {
-          await navigator.clipboard.writeText(text);
-          if (copyFb) copyFb.textContent = "已复制登榜 JSON！";
-        } catch (_) {
-          if (copyFb) copyFb.textContent = "复制失败，请手动复制上方代码块";
-        }
-      });
+      if (copyJsonBtn) {
+        copyJsonBtn.addEventListener("click", async () => {
+          const text = syncSubmissionOutput();
+          try {
+            await navigator.clipboard.writeText(text);
+            setFeedback("已复制登榜 JSON！");
+          } catch (_) {
+            setFeedback("复制失败，请手动复制上方代码块");
+          }
+        });
+      }
+      if (onlineBtn) {
+        onlineBtn.addEventListener("click", async () => {
+          if (state.lbSubmit.pending) return;
+          const handle = window.ExamGrading.cleanHandle(handleInput.value);
+          if (!handle || window.ExamGrading.isReservedHandle(handle)) {
+            setFeedback(handle ? "该署名不可用，请换一个" : "请先填写上榜署名");
+            handleInput.focus();
+            return;
+          }
+          state.lbSubmit = { pending: true, message: "服务器复核中…", fallbackOpen: false };
+          renderLeaderboardModal();
+          let refocusHandle = false;
+          try {
+            const result = await submitToOnlineLeaderboard(liveAttempt, handle);
+            recordOnlineSubmission(result.entry, result.rank, result.created);
+            state.leaderboardApiOk = true;
+            state.leaderboardApiError = "";
+            const rankText = describeRank(result.entry, result.rank);
+            state.lbSubmit = {
+              pending: false,
+              fallbackOpen: false,
+              message: result.improved
+                ? `上榜成功！复核得分 ${result.entry.totalScore}，当前${rankText}`
+                : `已有更好成绩 ${result.entry.totalScore} 分（${rankText}），保留个人最佳`,
+            };
+          } catch (err) {
+            const serviceDown = !err || err.network || !err.code || (err.status && err.status >= 500);
+            state.lbSubmit = {
+              pending: false,
+              fallbackOpen: serviceDown,
+              message: serviceDown
+                ? `提交失败（${(err && err.message) || "网络错误"}），可用下方备用方式登榜`
+                : `提交失败：${err.message}`,
+            };
+            refocusHandle = !serviceDown && ["handle_taken", "reserved_handle", "bad_handle"].includes(err.code);
+          }
+          if (!els.lbOverlay.classList.contains("hidden")) {
+            renderLeaderboardModal();
+            const input = document.getElementById("lb-handle-input");
+            if (refocusHandle && input) input.focus();
+          }
+        });
+      }
     }
 
     const cleanRetryBtn = document.getElementById("btn-lb-clean-retry");
@@ -1195,10 +1418,15 @@
       paperId || state.currentPaperId || (state.manifest[0] && state.manifest[0].id) || "zebro";
     els.lbOverlay.classList.remove("hidden");
     document.body.classList.add("lb-open");
-    if (!state.leaderboardLoaded) {
-      await loadLeaderboard();
-    }
+    if (!state.lbSubmit.pending) state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+    // Static board first (local file), then the online board with a timeout.
+    if (!state.leaderboardLoaded) await loadStaticLeaderboard();
     renderLeaderboardModal();
+    const tabPaperId = state.leaderboardTabPaperId;
+    await loadOnlineLeaderboard(tabPaperId);
+    if (!els.lbOverlay.classList.contains("hidden") && getActiveLeaderboardPaperId() === tabPaperId) {
+      renderLeaderboardModal();
+    }
   }
 
   function closeLeaderboard() {
@@ -1306,7 +1534,7 @@
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("paper");
       selectedPackId = requested || (state.manifest[0] && state.manifest[0].id);
-      const lbPromise = loadLeaderboard();
+      const lbPromise = loadStaticLeaderboard();
       if (params.get("skip") === "1") {
         if (els.unsealOverlay) els.unsealOverlay.classList.add("hidden");
         await loadPaper(selectedPackId);

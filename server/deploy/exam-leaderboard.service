@@ -1,0 +1,22 @@
+[Unit]
+Description=Linguistics Exam for GPT - leaderboard API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=examlb
+WorkingDirectory=/opt/linguistics-exam-for-gpt
+ExecStart=/usr/bin/node server/leaderboard-server.mjs
+EnvironmentFile=/etc/exam-leaderboard.env
+Restart=on-failure
+RestartSec=3
+# Hardening: read-only everywhere except the data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/exam-leaderboard
+
+[Install]
+WantedBy=multi-user.target

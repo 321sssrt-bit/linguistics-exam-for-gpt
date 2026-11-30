@@ -1,3 +1,4 @@
 # Private raw mining records & original thread mappings (NEVER commit!)
 .private/
 .DS_Store
+server/data/

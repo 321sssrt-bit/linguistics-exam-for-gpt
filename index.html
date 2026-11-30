@@ -7,6 +7,8 @@
   <meta name="description" content="2026 年高级人工智能语言学统一考试（AA ① 卷）——100 分 GPT 语理解与多模型口音辨识考试，支持在线自动判分、实时答题卡 SHA-256 校验与印刷/PDF 视图。" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   <link rel="stylesheet" href="./assets/exam.css" />
+  <!-- 在线金榜 API（server/leaderboard-server.mjs，部署于香港服务器）；留空则回退到静态榜单 + GitHub Issue -->
+  <meta name="leaderboard-api" content="https://exam-api.monouma.com" />
 </head>
 <body>
   <div class="unseal-overlay no-print" id="unseal-overlay" role="dialog" aria-modal="true" aria-labelledby="unseal-heading">
@@ -126,7 +128,7 @@
       <div class="lb-header">
         <div>
           <h2 id="lb-heading" class="lb-title">金榜题名 · 成绩排行</h2>
-          <p class="lb-sub">零后端静态榜单，所有登榜成绩均附作答 SHA-256 校验摘要，个人历次记录仅存于本机浏览器</p>
+          <p class="lb-sub">在线金榜由服务器按同一份试卷重新判分，所有成绩均附作答 SHA-256 摘要，个人历次记录仅存于本机浏览器</p>
         </div>
         <button type="button" class="lb-close" id="btn-lb-close" aria-label="关闭金榜">×</button>
       </div>
@@ -138,10 +140,11 @@
   <footer class="site-footer no-print">
     <p>
       <strong>Linguistics Exam for GPT</strong> · MIT 开源趣味项目 · 所有真实语料均经脱敏处理 ·
-      作答内容与 SHA-256 仅在本地浏览器计算，绝不上传答题数据；线上官方域名仅统计匿名无 Cookie 页面访问量。
+      作答内容与 SHA-256 在本地浏览器计算，仅当你主动点击「提交上榜」时才上传署名与作答串；线上官方域名仅统计匿名无 Cookie 页面访问量。
     </p>
   </footer>
 
+  <script src="./assets/grading.js"></script>
   <script src="./assets/exam.js"></script>
 </body>
 </html>
