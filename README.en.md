@@ -86,9 +86,18 @@ Two golden rules apply to every submitted paper:
 
 Full schema details and submission guidelines are in **[CONTRIBUTING.md](CONTRIBUTING.md)**, and shared domain terminology lives in **[GLOSSARY.md](GLOSSARY.md)**.
 
-## Roadmap · Phase 2
+## Build Your Own Paper · `make-gpt-exam` Skill
 
-- **Open `tower-retro` Exam Builder**: In Phase 2, we plan to release a `tower-retro`-style workflow skill so anyone can automatically mine real quotes from their own multi-model session history, sanitize sensitive details, and assemble their own custom exam pack ready for PR submission.
+This repository ships a minimal, host-agnostic Agent Skill for building your own exam pack: **[`skills/make-gpt-exam/SKILL.md`](skills/make-gpt-exam/SKILL.md)** (works with Claude Code, Codex, and other agent hosts with no vendor-specific runtime dependencies):
+
+1. **Metadata-first scoping**: Probes available local history folders by metadata only so you can whitelist sources and exclude private/NDA projects first.
+2. **Bounded sharded mining & sanitization**: Mines verbatim Chinese excerpts from GPT plus whichever other models you have (four distinct models are not required), pauses for your sign-off on the sanitized corpus (Gate 1), then drafts the 100-point paper.
+3. **Optional GPT blind audit & deterministic check**: Supports automatic or manual blind flavor auditing and runs the zero-dependency validator [`validate-exam.mjs`](skills/make-gpt-exam/scripts/validate-exam.mjs) for schema, 100-point scoring, sequential numbering, and leak detection before asking for publish approval (Gate 2).
+
+```sh
+# Validate any exam pack before opening a PR
+node skills/make-gpt-exam/scripts/validate-exam.mjs exams/<your-slug>.json --manifest exams/manifest.json
+```
 
 ## Credits, Inspiration & License
 

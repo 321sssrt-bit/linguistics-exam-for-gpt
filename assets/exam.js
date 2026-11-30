@@ -165,18 +165,20 @@
   }
 
   function computeGrade() {
+    const safeNum = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
     const qs = getAllObjectiveQuestions(state.paper);
     let objScore = 0;
     let objMax = 0;
     const bySection = {};
     for (const sec of state.paper.sections) {
-      bySection[sec.id] = { title: sec.shortTitle || sec.title, earned: 0, max: sec.score };
+      bySection[sec.id] = { title: sec.shortTitle || sec.title, earned: 0, max: safeNum(sec.score) };
     }
     for (const q of qs) {
-      objMax += q.points;
+      const pts = safeNum(q.points);
+      objMax += pts;
       if (state.answers[q.number] === q.answer) {
-        objScore += q.points;
-        bySection[q.sectionId].earned += q.points;
+        objScore += pts;
+        if (bySection[q.sectionId]) bySection[q.sectionId].earned += pts;
       }
     }
     let writingEarned = 0;
@@ -184,10 +186,11 @@
     const wInfo = getWritingSubsection(state.paper);
     if (wInfo) {
       for (const item of wInfo.sub.rubric) {
-        writingMax += item.points;
+        const pts = safeNum(item.points);
+        writingMax += pts;
         if (state.rubricChecked[item.id]) {
-          writingEarned += item.points;
-          bySection[wInfo.section.id].earned += item.points;
+          writingEarned += pts;
+          if (bySection[wInfo.section.id]) bySection[wInfo.section.id].earned += pts;
         }
       }
     }
@@ -232,7 +235,7 @@
             cls += " selected";
           }
           return `
-            <button type="button" class="${cls}" data-q="${q.number}" data-key="${opt.key}">
+            <button type="button" class="${cls}" data-q="${esc(q.number)}" data-key="${esc(opt.key)}">
               <span class="opt-letter">${esc(opt.key)}.</span>
               <span>${formatInline(opt.text)}</span>
             </button>
@@ -247,7 +250,7 @@
     const chosen = state.answers[q.number];
     const ok = chosen === q.answer;
     const verdict = state.submitted
-      ? (chosen ? (ok ? `<span class="verdict-tag ok">✓ 回答正确（+${q.points} 分）</span>` : `<span class="verdict-tag err">✗ 你的选择：${esc(chosen)} ｜ 正确答案：${esc(q.answer)}</span>`) : `<span class="verdict-tag err">○ 未作答 ｜ 正确答案：${esc(q.answer)}</span>`)
+      ? (chosen ? (ok ? `<span class="verdict-tag ok">✓ 回答正确（+${esc(q.points)} 分）</span>` : `<span class="verdict-tag err">✗ 你的选择：${esc(chosen)} ｜ 正确答案：${esc(q.answer)}</span>`) : `<span class="verdict-tag err">○ 未作答 ｜ 正确答案：${esc(q.answer)}</span>`)
       : `<span class="verdict-tag ok">参考答案：${esc(q.answer)}</span>`;
     const modelTag = q.sourceModel ? `<span class="truth-badge">真身：${esc(q.sourceModel)}</span>` : "";
     const blindNote = q.astraBlind
@@ -270,9 +273,9 @@
           <h3 class="subsection-title">${esc(sub.title)}</h3>
           <p class="subsection-intro">${esc(sub.instruction)}</p>
           ${sub.questions.map((q) => `
-            <div class="q-item" id="q-${q.number}">
+            <div class="q-item" id="q-${esc(q.number)}">
               <div class="q-header">
-                <span class="q-num">${q.number}.</span>
+                <span class="q-num">${esc(q.number)}.</span>
                 <p class="q-prompt">${formatInline(q.prompt || "判断下列真实语录的出处：")}</p>
               </div>
               <div class="excerpt-box">${formatInline(q.excerpt)}</div>
@@ -290,7 +293,7 @@
           <h3 class="subsection-title">${esc(sub.title)}</h3>
           <p class="subsection-intro">${esc(sub.instruction)}</p>
           ${sub.questions.map((q) => `
-            <div class="q-item" id="q-${q.number}">
+            <div class="q-item" id="q-${esc(q.number)}">
               <div class="dialogue-box">
                 <div class="dialogue-tag">【录音原文 · ${esc(q.textLabel)}】</div>
                 ${q.dialogue.map((turn) => `
@@ -301,7 +304,7 @@
                 `).join("")}
               </div>
               <div class="q-header">
-                <span class="q-num">${q.number}.</span>
+                <span class="q-num">${esc(q.number)}.</span>
                 <p class="q-prompt">${formatInline(q.prompt)}</p>
               </div>
               ${renderOptionButtons(q, "")}
@@ -325,9 +328,9 @@
               </div>
             </div>
             ${p.questions.map((q) => `
-              <div class="q-item" id="q-${q.number}">
+              <div class="q-item" id="q-${esc(q.number)}">
                 <div class="q-header">
-                  <span class="q-num">${q.number}.</span>
+                  <span class="q-num">${esc(q.number)}.</span>
                   <p class="q-prompt">${formatInline(q.prompt)}</p>
                 </div>
                 ${renderOptionButtons(q, "")}
@@ -373,7 +376,7 @@
       }).join("");
 
       const workbenchHtml = state.printMode ? "" : `
-        <div class="cloze-workbench no-print" id="cloze-workbench" data-cloze-nums="${qNums.join(",")}">
+        <div class="cloze-workbench no-print" id="cloze-workbench" data-cloze-nums="${esc(qNums.join(","))}">
           <div class="cloze-wb-top">
             <div class="cloze-chips" role="tablist" aria-label="完形空位切换">
               ${qNums.map((num) => {
@@ -383,7 +386,7 @@
                 if (num === activeNum) chipCls += " active";
                 if (chosen) chipCls += " answered";
                 if (state.submitted && q) chipCls += chosen === q.answer ? " is-correct" : " is-wrong";
-                return `<button type="button" class="${chipCls}" data-cloze-focus="${num}">${num}</button>`;
+                return `<button type="button" class="${chipCls}" data-cloze-focus="${esc(num)}">${esc(num)}</button>`;
               }).join("")}
             </div>
             <div class="cloze-wb-nav">
@@ -393,10 +396,10 @@
               <button type="button" class="nav-link" id="btn-cloze-toggle-all">${state.clozeShowAll ? "收起列表" : "展开全部"}</button>
             </div>
           </div>
-          <div class="cloze-wb-body" id="q-wb-${activeQ.number}">
+          <div class="cloze-wb-body" id="q-wb-${esc(activeQ.number)}">
             <div class="q-header">
-              <span class="q-num">${activeQ.number}.</span>
-              <p class="q-prompt">点击上方原文空位或编号切换，为第 ${activeQ.number} 空选出最纯血的 GPT 措辞：</p>
+              <span class="q-num">${esc(activeQ.number)}.</span>
+              <p class="q-prompt">点击上方原文空位或编号切换，为第 ${esc(activeQ.number)} 空选出最纯血的 GPT 措辞：</p>
             </div>
             ${renderOptionButtons(activeQ, "compact-4")}
             ${renderAnalysis(activeQ)}
@@ -416,10 +419,10 @@
           ${workbenchHtml}
           <div class="cloze-grid${showFullGrid ? "" : " print-only-grid"}">
             ${sub.questions.map((q) => `
-              <div class="q-item" id="q-${q.number}">
+              <div class="q-item" id="q-${esc(q.number)}">
                 <div class="q-header">
-                  <span class="q-num">${q.number}.</span>
-                  <p class="q-prompt">请选择第 ${q.number} 空最符合纯血 GPT 语境的措辞：</p>
+                  <span class="q-num">${esc(q.number)}.</span>
+                  <p class="q-prompt">请选择第 ${esc(q.number)} 空最符合纯血 GPT 语境的措辞：</p>
                 </div>
                 ${renderOptionButtons(q, "compact-4")}
                 ${renderAnalysis(q)}
@@ -436,9 +439,9 @@
           <h3 class="subsection-title">${esc(sub.title)}</h3>
           <p class="subsection-intro">${esc(sub.instruction)}</p>
           ${sub.questions.map((q) => `
-            <div class="q-item" id="q-${q.number}">
+            <div class="q-item" id="q-${esc(q.number)}">
               <div class="q-header">
-                <span class="q-num">${q.number}.</span>
+                <span class="q-num">${esc(q.number)}.</span>
                 <p class="q-prompt">${formatInline(q.prompt || "将下列真实 GPT 语准确翻译为直白人话：")}</p>
               </div>
               <div class="excerpt-box">${formatInline(q.excerpt)}</div>
@@ -470,11 +473,11 @@
           </div>
           ${showRubric ? `
             <div class="rubric-box">
-              <strong>写作采分点自评（交卷后按实际命中项勾选，计入总分，共 ${sub.score} 分）：</strong>
+              <strong>写作采分点自评（交卷后按实际命中项勾选，计入总分，共 ${esc(sub.score)} 分）：</strong>
               ${sub.rubric.map((r) => `
                 <label class="rubric-item">
                   <input type="checkbox" data-rubric="${esc(r.id)}" ${state.rubricChecked[r.id] ? "checked" : ""} />
-                  <span><strong>+${r.points} 分</strong> · ${formatInline(r.label)}</span>
+                  <span><strong>+${esc(r.points)} 分</strong> · ${formatInline(r.label)}</span>
                 </label>
               `).join("")}
               <div class="sample-essay">
@@ -513,13 +516,16 @@
     shareLines.push(`试卷源码 SHA-256：${state.paperSha256}`);
     const shareText = shareLines.join("\n");
 
-    const rawBench = state.paper.meta.astraBenchmark || state.paper.meta.astraBlindBenchmark;
-    const astraScore = rawBench ? (rawBench.score ?? rawBench.part1Score) : null;
-    const astraMax = rawBench ? (rawBench.max ?? rawBench.part1Max ?? 20) : 20;
+    const rawBench = state.paper.meta.astraBlindBenchmark || state.paper.meta.astraBenchmark;
+    const rawScore = rawBench ? (rawBench.part1Score ?? rawBench.score) : null;
+    const rawMax = rawBench ? (rawBench.part1Max ?? rawBench.max ?? 20) : 20;
+    const astraScore = Number.isFinite(rawScore) ? rawScore : null;
+    const astraMax = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : null;
+    const benchModel = rawBench && rawBench.model ? rawBench.model : "GPT 闭卷基准";
     const part1Earned = g.bySection.part1 ? g.bySection.part1.earned : null;
-    const benchHtml = rawBench && astraScore !== null && part1Earned !== null
+    const benchHtml = rawBench && astraScore !== null && astraMax !== null && part1Earned !== null
       ? `<div class="astra-bench">
-          <strong>彩蛋对照 · GPT-6.2 Astra 闭卷基准：第一部分 ${astraScore} / ${astraMax} 分</strong>（你的第一部分：<strong>${part1Earned} / ${astraMax} 分</strong>${part1Earned > astraScore ? " · 恭喜，你比 GPT 本尊更懂 GPT！" : part1Earned === astraScore ? " · 与 GPT 本尊打成平手！" : " · 本次略逊于 GPT 本尊，快去下面看它逐题批注！"}）<br />
+          <strong>彩蛋对照 · ${esc(benchModel)}：第一部分 ${esc(astraScore)} / ${esc(astraMax)} 分</strong>（你的第一部分：<strong>${esc(part1Earned)} / ${esc(astraMax)} 分</strong>${part1Earned > astraScore ? " · 恭喜，你比 GPT 本尊更懂 GPT！" : part1Earned === astraScore ? " · 与 GPT 本尊打成平手！" : " · 本次略逊于 GPT 本尊，快去下面看它逐题批注！"}）<br />
           <span>${esc(rawBench.summary)}</span>
         </div>`
       : "";
@@ -535,7 +541,7 @@
         ${peekNoticeHtml}
         <div class="scorecard-top">
           <div>
-            <div class="score-big">${g.total} <span>/ ${g.totalMax} 分</span></div>
+            <div class="score-big">${esc(g.total)} <span>/ ${esc(g.totalMax)} 分</span></div>
             <div class="rank-title">${esc(rank.title)}</div>
             <p class="rank-desc">${esc(rank.desc)}</p>
           </div>
@@ -544,13 +550,13 @@
           ${Object.values(g.bySection).map((s) => `
             <div class="breakdown-cell">
               <div class="k">${esc(s.title)}</div>
-              <div class="v">${s.earned} / ${s.max}</div>
+              <div class="v">${esc(s.earned)} / ${esc(s.max)}</div>
             </div>
           `).join("")}
         </div>
         ${benchHtml}
         <div class="sha-report">
-          <div><strong>选择题作答串（1–${g.totalCount}）：</strong>${esc(g.answerString)}${state.peekedAnswers ? " （已标记开卷）" : ""}</div>
+          <div><strong>选择题作答串（1–${esc(g.totalCount)}）：</strong>${esc(g.answerString)}${state.peekedAnswers ? " （已标记开卷）" : ""}</div>
           <div><strong>作答 SHA-256：</strong>${ansHash}</div>
           <div><strong>考生信息 SHA-256：</strong>${candHash}</div>
           <div><strong>试卷源码 SHA-256：</strong>${state.paperSha256}</div>
@@ -1312,7 +1318,7 @@
     } catch (err) {
       els.sheet.innerHTML = `
         <div class="loading-box">
-          <p><strong>卷包加载失败</strong>（若通过 <code>file://</code> 直接打开，请启动本地静态服务如 <code>python3 -m http.server</code>，或通过 GitHub Pages 访问）。</p>
+          <p><strong>卷包加载失败</strong>（若通过 <code>file://</code> 直接打开，请启动本地安全预览服务 <code>node skills/make-gpt-exam/scripts/preview-exam.mjs</code>，或通过 GitHub Pages 访问）。</p>
           <p style="font-size:12px">${esc(err.message)}</p>
         </div>
       `;

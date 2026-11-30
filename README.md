@@ -86,9 +86,18 @@
 
 完整 JSON 格式与审卷清单请查阅 **[CONTRIBUTING.md](CONTRIBUTING.md)**，项目统一用语请参考 **[GLOSSARY.md](GLOSSARY.md)**。
 
-## 后续路线图 · 二阶段
+## 自制你的专属卷 · `make-gpt-exam` Skill
 
-- **开放 `tower-retro` 自制卷工作流**：二阶段计划开源一套基于 `tower-retro` 思路的自制卷技能模板，方便大家直接从自己的本地多模型历史记录中控量挖料、自动脱敏、命制专属的 GPT 语问卷并一键投稿 PR。
+仓库内置了一套精简、宿主无关的自制卷 Agent Skill：**[`skills/make-gpt-exam/SKILL.md`](skills/make-gpt-exam/SKILL.md)**（可直接用于 Claude Code、Codex 等常见编程代理，不依赖特定客户端）：
+
+1. **只读范围确认**：先探查本地多模型历史目录元信息，由你划定允许扫描的来源与排除的保密项目；
+2. **分片控量挖料与发推级脱敏**：从 GPT 及你手头已有的对照模型中控量采样（不强求凑齐四家模型），并在你确认脱敏映射表后（闸门 1）才动笔出题；
+3. **可选 GPT 盲测与一键机检**：支持自动/手动 `味道审核`，并通过零依赖校验脚本 [`validate-exam.mjs`](skills/make-gpt-exam/scripts/validate-exam.mjs) 自动核查 100 分结构、题号连续性与常见隐私泄露，最后经你确认（闸门 2）再注册 `manifest.json` 或提交 PR。
+
+```sh
+# 手动或出卷完成后校验你的卷包
+node skills/make-gpt-exam/scripts/validate-exam.mjs exams/<your-slug>.json --manifest exams/manifest.json
+```
 
 ## 致谢、灵感来源与开源协议
 
