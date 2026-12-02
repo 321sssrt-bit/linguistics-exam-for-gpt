@@ -1154,6 +1154,7 @@ html, body {
   font-size: var(--text-sm);
   font-weight: 600;
   opacity: 0.85;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -1161,6 +1162,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 10px 15px;
   border: 1px dashed #aab2be;
   border-radius: 8px;
@@ -1168,6 +1170,11 @@ html, body {
   text-decoration: none;
   font-size: var(--text-sm);
   transition: border-color 0.16s var(--ease-out), color 0.16s var(--ease-out);
+}
+
+.pack-contrib > span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pack-contrib:hover {
@@ -2186,8 +2193,47 @@ body.lb-open {
   .exam-sheet::before {
     display: none;
   }
+  .unseal-overlay {
+    padding: 14px;
+  }
+  .unseal-card {
+    padding: 20px 18px;
+  }
   .unseal-brand {
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    margin-bottom: 16px;
+  }
+  .unseal-icon {
+    order: 1;
+    width: 40px;
+    height: 40px;
+  }
+  .unseal-stamp {
+    order: 2;
+  }
+  .unseal-brand-copy {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .unseal-title {
+    font-size: 20px;
+  }
+  .pack-list {
+    margin-bottom: 16px;
+  }
+  .pack-item {
+    padding: 11px 13px;
+    gap: 10px;
+  }
+  .pack-contrib {
+    padding: 10px 13px;
+    gap: 10px;
+  }
+  .seal-band {
+    letter-spacing: 0.04em;
   }
   .candidate-bar,
   .breakdown-grid,
