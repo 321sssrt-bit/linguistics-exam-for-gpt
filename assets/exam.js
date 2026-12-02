@@ -1572,29 +1572,44 @@
       ? `
         <div class="lb-table-wrap">
           <table class="lb-table">
+            <colgroup>
+              <col class="lb-col-rank" />
+              <col class="lb-col-author" />
+              <col class="lb-col-total" />
+              <col class="lb-col-obj" />
+              <col class="lb-col-part1" />
+              <col class="lb-col-hash" />
+              <col class="lb-col-date" />
+            </colgroup>
             <thead>
               <tr>
-                <th>名次</th>
-                <th>考生</th>
-                <th>总分</th>
-                <th>客观</th>
-                <th>口音</th>
-                <th>作答 SHA-256</th>
-                <th>日期</th>
+                <th scope="col" class="lb-col-rank">名次</th>
+                <th scope="col" class="lb-col-author">考生</th>
+                <th scope="col" class="lb-col-total lb-num-col">总分</th>
+                <th scope="col" class="lb-col-obj lb-num-col">客观</th>
+                <th scope="col" class="lb-col-part1 lb-num-col">口音</th>
+                <th scope="col" class="lb-col-hash">作答 SHA-256</th>
+                <th scope="col" class="lb-col-date">日期</th>
               </tr>
             </thead>
             <tbody>
               ${entries.map((e, i) => {
                 const shortHash = String(e.answerSha256 || "").slice(0, 12);
+                const isOnline = e.source === "online";
                 return `
                   <tr>
-                    <td class="lb-rank-cell">#${i + 1}</td>
-                    <td><strong>${esc(e.handle)}</strong> <span class="lb-badge ${e.source === "online" ? "win" : ""}" title="${e.source === "online" ? "服务器按同一份试卷重新判分" : "维护者人工核验（仅有作答摘要）"}">${e.source === "online" ? "服务器复核" : "人工核验"}</span></td>
-                    <td class="lb-score-cell">${esc(e.totalScore)}</td>
-                    <td class="lb-score-cell">${esc(e.objScore)}</td>
-                    <td class="lb-score-cell">${esc(e.part1Score)}</td>
-                    <td><span class="lb-hash" title="${esc(e.answerSha256 || "")}">${esc(shortHash || "—")}</span></td>
-                    <td>${esc(e.date || "—")}</td>
+                    <td class="lb-rank-cell lb-col-rank" data-label="名次">#${i + 1}</td>
+                    <td class="lb-col-author" data-label="考生">
+                      <div class="lb-author-cell">
+                        <strong class="lb-handle" title="${esc(e.handle)}">${esc(e.handle)}</strong>
+                        <span class="lb-badge lb-verify-badge ${isOnline ? "win" : ""}" title="${isOnline ? "服务器按同一份试卷重新判分" : "维护者人工核验（仅有作答摘要）"}">${isOnline ? "服务器复核" : "人工核验"}</span>
+                      </div>
+                    </td>
+                    <td class="lb-score-cell lb-col-total lb-num-col" data-label="总分">${esc(e.totalScore)}</td>
+                    <td class="lb-score-cell lb-col-obj lb-num-col" data-label="客观">${esc(e.objScore)}</td>
+                    <td class="lb-score-cell lb-col-part1 lb-num-col" data-label="口音">${esc(e.part1Score)}</td>
+                    <td class="lb-col-hash" data-label="SHA-256"><span class="lb-hash" title="${esc(e.answerSha256 || "")}">${esc(shortHash || "—")}</span></td>
+                    <td class="lb-col-date" data-label="日期">${esc(e.date || "—")}</td>
                   </tr>
                 `;
               }).join("")}
