@@ -30,6 +30,10 @@
     leaderboardLoaded: false,
     leaderboardError: "",
     leaderboardTabPaperId: null,
+    // Opened via 「我要上榜」: the submit section comes first and gets focus.
+    leaderboardSubmitFirst: false,
+    // Local record picked via 「提交这次」 (null = this session's attempt).
+    lbSubmitAttemptId: null,
     leaderboardApiOk: false,
     leaderboardApiError: "",
     currentAttemptId: null,
@@ -48,6 +52,7 @@
     scorePill: document.getElementById("score-pill"),
     btnHall: document.getElementById("btn-hall"),
     btnLeaderboard: document.getElementById("btn-leaderboard"),
+    btnLbEnter: document.getElementById("btn-lb-enter"),
     btnMode: document.getElementById("btn-mode"),
     btnPrint: document.getElementById("btn-print"),
     btnReset: document.getElementById("btn-reset"),
@@ -176,6 +181,15 @@
     } else {
       els.scorePill.textContent = "未交卷";
       els.scorePill.classList.remove("graded");
+    }
+    if (els.btnLbEnter) {
+      const ready = state.submitted && !state.peekedAnswers;
+      els.btnLbEnter.classList.toggle("ready", ready);
+      els.btnLbEnter.title = ready
+        ? "成绩已出炉：署名后提交，服务器复核后登上金榜"
+        : state.submitted
+          ? "本次已标记开卷参考，不能登上闭卷金榜"
+          : "交卷后提交本次成绩，服务器复核后登上金榜";
     }
   }
 
@@ -699,7 +713,9 @@
 
     const openLbBtn = document.getElementById("btn-open-leaderboard");
     if (openLbBtn) {
-      openLbBtn.addEventListener("click", () => openLeaderboard(state.currentPaperId));
+      openLbBtn.addEventListener("click", () =>
+        openLeaderboard(state.currentPaperId, { submitFirst: !state.peekedAnswers }),
+      );
     }
 
     const switchBtn = document.getElementById("btn-switch-pack");
@@ -752,6 +768,11 @@
     try {
       window.localStorage.removeItem(LOCAL_SCORES_KEY);
     } catch (_) {}
+  }
+
+  // A stored attempt can go to the online board if it was closed-book and kept its answer string.
+  function isSubmittableRecord(r) {
+    return Boolean(r && !r.peekedAnswers && typeof r.answerString === "string" && r.answerString);
   }
 
   function updateStoredAttemptHandle(attemptId, handle) {
@@ -1074,6 +1095,7 @@
       btn.addEventListener("click", async () => {
         const paperId = btn.dataset.lbPaper;
         state.leaderboardTabPaperId = paperId;
+        if (!state.lbSubmit.pending) state.lbSubmitAttemptId = null;
         renderLeaderboardModal();
         await loadOnlineLeaderboard(paperId);
         if (getActiveLeaderboardPaperId() === paperId) renderLeaderboardModal();
@@ -1087,6 +1109,13 @@
         ? state.lastSubmission
         : null;
     const latestPlayer = liveAttempt || paperLocal[0] || null;
+    // What the submit form sends: a local record picked via 「提交这次」, else this session's attempt.
+    const pickedLocal = state.lbSubmitAttemptId
+      ? paperLocal.find((r) => r.id === state.lbSubmitAttemptId && isSubmittableRecord(r)) || null
+      : null;
+    const submitTarget = pickedLocal || (liveAttempt && !liveAttempt.peekedAnswers ? liveAttempt : null);
+    const isLiveTarget = Boolean(submitTarget && liveAttempt && submitTarget.id === liveAttempt.id);
+    const submittableLocal = paperLocal.filter(isSubmittableRecord);
 
     const benchmarks = (state.leaderboard.benchmarks || []).filter((b) => b.paperId === activePaperId);
     const board = getPaperBoard(activePaperId);
@@ -1142,7 +1171,7 @@
       : "";
 
     let submitHtml = "";
-    if (liveAttempt && liveAttempt.peekedAnswers) {
+    if (!pickedLocal && liveAttempt && liveAttempt.peekedAnswers) {
       submitHtml = `
         <section class="lb-section">
           <div class="lb-section-head">
@@ -1150,22 +1179,34 @@
             <span class="lb-section-meta">OPEN-BOOK BLOCKED</span>
           </div>
           <div class="anti-cheat-banner">
-            <strong>本卷已标记为【开卷参考】：</strong>你在交卷前曾提前勾选「含解析」查看标准答案，为保证社区金榜公平性，本次成绩仅保存在本机记录中，不生成闭卷登榜申请。
+            <strong>本卷已标记为【开卷参考】：</strong>你在交卷前曾提前勾选「含解析」查看标准答案，为保证社区金榜公平性，本次成绩仅保存在本机记录中，不生成闭卷登榜申请。${submittableLocal.length ? "下方「我的本地战绩」里之前的闭卷记录仍可点「提交这次」上榜。" : ""}
             <div style="margin-top:10px">
               <button type="button" class="btn btn-primary btn-sm" id="btn-lb-clean-retry">重做本卷，开启干净闭卷挑战</button>
             </div>
           </div>
         </section>
       `;
-    } else if (liveAttempt) {
-      const initialHandle = state.candidate.name.trim() || liveAttempt.handle || "匿名考生";
-      const entryObj = buildLeaderboardEntryJson(liveAttempt, initialHandle);
+    } else if (submitTarget) {
+      const initialHandle = isLiveTarget
+        ? state.candidate.name.trim() || submitTarget.handle || "匿名考生"
+        : submitTarget.handle || state.candidate.name.trim() || "匿名考生";
+      const entryObj = buildLeaderboardEntryJson(submitTarget, initialHandle);
       const entryJsonText = JSON.stringify(entryObj, null, 2);
-      const issueUrl = buildGithubIssueUrl(liveAttempt, entryObj);
+      const issueUrl = buildGithubIssueUrl(submitTarget, entryObj);
       // A pending submission keeps the online UI even if a background refresh fails meanwhile.
       const onlineReady = Boolean(
-        LB_API_BASE && liveAttempt.answerString && (state.leaderboardApiOk || state.lbSubmit.pending),
+        LB_API_BASE && submitTarget.answerString && (state.leaderboardApiOk || state.lbSubmit.pending),
       );
+      const targetNoteHtml = isLiveTarget
+        ? ""
+        : `
+          <div class="lb-target-note">
+            <span>正在提交本机记录：<strong>${esc(formatShortTime(submitTarget.timestamp) || submitTarget.date || "")}</strong> 交卷的那次</span>
+            ${liveAttempt && !liveAttempt.peekedAnswers
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-lb-target-reset">改回提交本次</button>`
+              : `<button type="button" class="btn btn-ghost btn-sm" id="btn-lb-target-reset">取消</button>`}
+          </div>
+        `;
       const onlineNote = onlineReady
         ? "服务器会用同一份试卷重新判分。提交内容：卷册 ID、署名、客观题作答串、写作自评勾选项、总分与作答 SHA-256（供服务器核对）、开卷标记和本机署名凭据；写作正文和准考证号不会上传。"
         : `在线金榜暂不可用${state.leaderboardApiError ? `（${esc(state.leaderboardApiError)}）` : ""}，可复制 JSON 或通过 GitHub Issue 申请登榜。`;
@@ -1189,6 +1230,7 @@
             <span class="lb-section-meta">${onlineReady ? "ONLINE · SERVER REGRADED" : "GITHUB ISSUE / PR JSON"}</span>
           </div>
           <div class="lb-submit-card">
+            ${targetNoteHtml}
             <div class="lb-handle-row">
               <label for="lb-handle-input"><strong>上榜署名（Handle）：</strong></label>
               <input
@@ -1199,7 +1241,7 @@
                 placeholder="如 @yourname"
                 value="${esc(initialHandle)}"
               />
-              <span>当前成绩：<strong>${liveAttempt.totalScore} / ${liveAttempt.totalMax}</strong></span>
+              <span>当前成绩：<strong>${submitTarget.totalScore} / ${submitTarget.totalMax}</strong></span>
             </div>
             <p class="lb-submit-note">将以「<strong id="lb-handle-preview">${esc(entryObj.handle)}</strong>」上榜（最多 ${window.ExamGrading.HANDLE_MAX} 字，多余空白与尖括号会被去掉）。</p>
             <p class="lb-submit-note">${onlineNote}</p>
@@ -1213,6 +1255,50 @@
               ? `<details class="lb-fallback" id="lb-fallback" ${state.lbSubmit.fallbackOpen ? "open" : ""}><summary>连不上服务器？备用：复制 JSON / GitHub Issue</summary>${fallbackHtml}</details>`
               : fallbackHtml}
           </div>
+        </section>
+      `;
+    } else if (state.leaderboardSubmitFirst) {
+      // Opened via 「我要上榜」 with nothing to submit yet for this paper: show how to get there.
+      const isCurrentPaper = activePaperId === state.currentPaperId && state.paper;
+      const tabPaper = papers.find((p) => p.id === activePaperId);
+      let guideBody;
+      if (isCurrentPaper) {
+        const qs = getAllObjectiveQuestions(state.paper);
+        const answered = qs.filter((q) => Boolean(state.answers[q.number])).length;
+        const unanswered = qs.length - answered;
+        guideBody = `
+          <p class="lb-submit-note">这次作答还没交卷。交卷后服务器会按同一份试卷重新判分，署名即可登上金榜。</p>
+          <p class="lb-submit-note">当前进度：已作答 <strong>${answered} / ${qs.length}</strong> 题${unanswered ? `，还有 <strong>${unanswered}</strong> 题空着（交卷后空题按 0 分计）` : "，可以交卷了"}。</p>
+          <div class="lb-submit-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-lb-submit-exam">${unanswered ? "直接交卷并上榜" : "交卷并上榜"}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-lb-keep-going">继续作答</button>
+          </div>
+        `;
+      } else {
+        guideBody = `
+          <p class="lb-submit-note">${submittableLocal.length ? "" : `你还没做「${esc((tabPaper && tabPaper.title) || activePaperId)}」。`}启封这套卷、作答并交卷后，即可在这里提交上榜。</p>
+          <div class="lb-submit-actions">
+            <button type="button" class="btn ${submittableLocal.length ? "btn-secondary" : "btn-primary"} btn-sm" id="btn-lb-open-paper" data-paper-id="${esc(activePaperId)}">启封这套卷开考</button>
+          </div>
+        `;
+      }
+      // After a page reload the attempt only survives in localStorage: offer the best one.
+      const bestLocal = submittableLocal.slice().sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0))[0];
+      const bestLocalHtml = bestLocal
+        ? `
+          <div class="lb-target-note">
+            <span>本机存有这套卷的闭卷记录，最高 <strong>${esc(bestLocal.totalScore)} / ${esc(bestLocal.totalMax || 100)}</strong>（${esc(formatShortTime(bestLocal.timestamp) || bestLocal.date || "")}）</span>
+            <button type="button" class="btn btn-primary btn-sm" data-lb-pick="${esc(bestLocal.id)}" id="btn-lb-pick-best">提交这次</button>
+          </div>
+        `
+        : "";
+      submitHtml = `
+        <section class="lb-section">
+          <div class="lb-section-head">
+            <h3 class="lb-section-title">提交成绩上榜</h3>
+            <span class="lb-section-meta">交卷后即可登榜</span>
+          </div>
+          <div class="lb-submit-card">${bestLocalHtml}${guideBody}</div>
         </section>
       `;
     }
@@ -1269,8 +1355,14 @@
           ${paperLocal.map((r) => {
             const shortHash = String(r.answerSha256 || "").slice(0, 12);
             const isCurrent = liveAttempt && r.id === liveAttempt.id;
+            const isTarget = submitTarget && r.id === submitTarget.id;
+            const pickHtml = isTarget
+              ? `<span class="lb-badge win">提交中</span>`
+              : isSubmittableRecord(r)
+                ? `<button type="button" class="btn btn-ghost btn-sm lb-local-pick" data-lb-pick="${esc(r.id)}">提交这次</button>`
+                : "";
             return `
-              <div class="lb-local-item">
+              <div class="lb-local-item ${isTarget ? "is-target" : ""}">
                 <div class="lb-local-main">
                   <span class="lb-local-score">${esc(r.totalScore)} / ${esc(r.totalMax || 100)}</span>
                   <span>客观 ${esc(r.objScore)} · 口音 ${esc(r.part1Score)} · 写作 ${esc(r.writingScore)}</span>
@@ -1281,6 +1373,7 @@
                 <div class="lb-local-meta">
                   <span class="lb-hash" title="${esc(r.answerSha256 || "")}">${esc(shortHash)}</span>
                   <span>${esc(formatShortTime(r.timestamp) || r.date || "")}</span>
+                  ${pickHtml}
                 </div>
               </div>
             `;
@@ -1301,7 +1394,56 @@
       </section>
     `;
 
-    els.lbBody.innerHTML = `${errorHtml}${benchHtml}${submitHtml}${communityHtml}${localHtml}`;
+    els.lbBody.innerHTML = state.leaderboardSubmitFirst
+      ? `${errorHtml}${submitHtml}${communityHtml}${benchHtml}${localHtml}`
+      : `${errorHtml}${benchHtml}${submitHtml}${communityHtml}${localHtml}`;
+
+    const submitExamBtn = document.getElementById("btn-lb-submit-exam");
+    if (submitExamBtn) {
+      submitExamBtn.addEventListener("click", async () => {
+        if (state.submitted) return;
+        submitExamBtn.disabled = true;
+        state.submitted = true;
+        state.lbSubmitAttemptId = null;
+        await saveOrUpdateCurrentAttempt();
+        await render();
+        if (!els.lbOverlay.classList.contains("hidden")) {
+          renderLeaderboardModal();
+          focusLeaderboardSubmit();
+        }
+      });
+    }
+    const keepGoingBtn = document.getElementById("btn-lb-keep-going");
+    if (keepGoingBtn) keepGoingBtn.addEventListener("click", () => closeLeaderboard());
+    els.lbBody.querySelectorAll("[data-lb-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.lbSubmit.pending) return;
+        state.lbSubmitAttemptId = btn.dataset.lbPick;
+        state.leaderboardSubmitFirst = true;
+        state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+        renderLeaderboardModal();
+        focusLeaderboardSubmit();
+      });
+    });
+    const targetResetBtn = document.getElementById("btn-lb-target-reset");
+    if (targetResetBtn) {
+      targetResetBtn.addEventListener("click", () => {
+        if (state.lbSubmit.pending) return;
+        state.lbSubmitAttemptId = null;
+        state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+        renderLeaderboardModal();
+        focusLeaderboardSubmit();
+      });
+    }
+    const openPaperBtn = document.getElementById("btn-lb-open-paper");
+    if (openPaperBtn) {
+      openPaperBtn.addEventListener("click", () => {
+        closeLeaderboard();
+        openUnsealHall();
+        selectedPackId = openPaperBtn.dataset.paperId;
+        renderUnsealPacks();
+      });
+    }
 
     const handleInput = document.getElementById("lb-handle-input");
     const handlePreview = document.getElementById("lb-handle-preview");
@@ -1316,26 +1458,29 @@
       if (copyFb) copyFb.textContent = text;
     };
 
-    if (liveAttempt && handleInput && issueLink) {
+    if (submitTarget && handleInput && issueLink) {
       if (handleHadFocus) {
         handleInput.focus();
         handleInput.setSelectionRange(handleInput.value.length, handleInput.value.length);
       }
       const syncSubmissionOutput = () => {
-        const entryObj = buildLeaderboardEntryJson(liveAttempt, handleInput.value);
+        const entryObj = buildLeaderboardEntryJson(submitTarget, handleInput.value);
         const text = JSON.stringify(entryObj, null, 2);
         if (jsonPreview) jsonPreview.textContent = text;
         if (handlePreview) handlePreview.textContent = entryObj.handle;
-        issueLink.href = buildGithubIssueUrl(liveAttempt, entryObj);
+        issueLink.href = buildGithubIssueUrl(submitTarget, entryObj);
         return text;
       };
       handleInput.addEventListener("input", () => {
         const clean = normalizeHandle(handleInput.value);
-        state.candidate.name = handleInput.value;
-        liveAttempt.handle = clean;
-        updateStoredAttemptHandle(liveAttempt.id, clean);
-        const candNameEl = document.getElementById("cand-name");
-        if (candNameEl) candNameEl.value = handleInput.value;
+        submitTarget.handle = clean;
+        updateStoredAttemptHandle(submitTarget.id, clean);
+        // Only this session's attempt is tied to the 姓名/ID field on the sheet.
+        if (isLiveTarget) {
+          state.candidate.name = handleInput.value;
+          const candNameEl = document.getElementById("cand-name");
+          if (candNameEl) candNameEl.value = handleInput.value;
+        }
         syncSubmissionOutput();
         if (!state.lbSubmit.pending) setFeedback("");
       });
@@ -1363,7 +1508,7 @@
           renderLeaderboardModal();
           let refocusHandle = false;
           try {
-            const result = await submitToOnlineLeaderboard(liveAttempt, handle);
+            const result = await submitToOnlineLeaderboard(submitTarget, handle);
             recordOnlineSubmission(result.entry, result.rank, result.created);
             state.leaderboardApiOk = true;
             state.leaderboardApiError = "";
@@ -1412,16 +1557,31 @@
     }
   }
 
-  async function openLeaderboard(paperId) {
+  // Focus the first actionable control of the submit section (handle input, 交卷, 启封…).
+  function focusLeaderboardSubmit() {
+    const ids = ["lb-handle-input", "btn-lb-pick-best", "btn-lb-submit-exam", "btn-lb-open-paper", "btn-lb-clean-retry"];
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.focus();
+      if (id === "lb-handle-input") el.select();
+      return;
+    }
+  }
+
+  async function openLeaderboard(paperId, options = {}) {
     if (!els.lbOverlay) return;
     state.leaderboardTabPaperId =
       paperId || state.currentPaperId || (state.manifest[0] && state.manifest[0].id) || "zebro";
+    state.leaderboardSubmitFirst = Boolean(options.submitFirst);
+    if (!state.lbSubmit.pending) state.lbSubmitAttemptId = null;
     els.lbOverlay.classList.remove("hidden");
     document.body.classList.add("lb-open");
     if (!state.lbSubmit.pending) state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
     // Static board first (local file), then the online board with a timeout.
     if (!state.leaderboardLoaded) await loadStaticLeaderboard();
     renderLeaderboardModal();
+    if (state.leaderboardSubmitFirst) focusLeaderboardSubmit();
     const tabPaperId = state.leaderboardTabPaperId;
     await loadOnlineLeaderboard(tabPaperId);
     if (!els.lbOverlay.classList.contains("hidden") && getActiveLeaderboardPaperId() === tabPaperId) {
@@ -1566,6 +1726,10 @@
 
   if (els.btnLeaderboard) {
     els.btnLeaderboard.addEventListener("click", () => openLeaderboard(state.currentPaperId));
+  }
+
+  if (els.btnLbEnter) {
+    els.btnLbEnter.addEventListener("click", () => openLeaderboard(state.currentPaperId, { submitFirst: true }));
   }
 
   if (els.lbClose) {

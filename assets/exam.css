@@ -162,6 +162,30 @@ html, body {
   color: var(--ink);
 }
 
+/* Dedicated 「我要上榜」 entry: seal-red outline, filled once a closed-book score is ready */
+.nav-link.nav-link-enter {
+  padding: 5px 9px;
+  border: 1px solid var(--seal-red);
+  color: var(--seal-red);
+  font-weight: 700;
+}
+
+.nav-link.nav-link-enter:hover {
+  background: #fef2f2;
+  color: var(--seal-red);
+}
+
+.nav-link.nav-link-enter.ready {
+  background: var(--seal-red);
+  color: #ffffff;
+}
+
+.nav-link.nav-link-enter.ready:hover {
+  background: #991b1b;
+  border-color: #991b1b;
+  color: #ffffff;
+}
+
 /* Connected Segmented Mode Switch (not separate bordered buttons) */
 .mode-switch {
   display: inline-flex;
@@ -1741,6 +1765,40 @@ body.lb-open {
   color: var(--ink-faint);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+/* 「提交这次」: resubmit a closed-book attempt kept in localStorage */
+.lb-local-item.is-target {
+  background: var(--surface-tint);
+  box-shadow: inset 3px 0 0 var(--seal-red);
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.lb-local-pick {
+  padding: 3px 9px;
+  border: 1px solid var(--seal-red);
+  color: var(--seal-red);
+  font-weight: 700;
+}
+
+.lb-local-pick:hover {
+  background: #fef2f2;
+  color: var(--seal-red);
+}
+
+.lb-target-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-left: 3px solid var(--seal-red);
+  background: #ffffff;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
 }
 
 .lb-error {
