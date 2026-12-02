@@ -109,9 +109,11 @@ test("binds '提交中' strictly to the pending attempt; pre-submit copy and leg
   await app.picks().find((b) => b.dataset.lbPick === "h1").click(); await flush(); assert.match(app.html(), /已选中/); assert.doesNotMatch(app.html(), /提交中|正在提交/);
   const submitP = app.el("btn-lb-submit-online").click(); await flush(); assert.match(app.html(), /提交中/);
   await app.byId["btn-lb-close"].click(); await app.reset(); await app.submit(); await app.byId["btn-lb-enter"].click(); await flush();
-  assert.equal(app.picks().some((b) => b.dataset.lbPick === "h1"), false); assert.ok(app.picks().some((b) => b.dataset.lbPick !== "h1" && b.disabled));
-  postDef.resolve(okJson({ entry: { id: "s1", paperId: "zebro", handle: "Tester", totalScore: 80, objScore: 70, part1Score: 16, writingScore: 10, answerSha256: "b".repeat(64), date: "2026-12-02", submittedAt: "2026-12-02T00:00:00Z" }, rank: 1, created: true, improved: true }));
-  await submitP; await flush(); assert.doesNotMatch(app.html(), /提交中|正在提交/); assert.match(app.html(), /上榜成功/);
+  assert.deepEqual([app.picks().some((b) => b.dataset.lbPick === "h1"), app.el("btn-clear-local-scores").disabled], [false, true]);
+  assert.ok(app.picks().some((b) => b.dataset.lbPick !== "h1" && b.disabled));
+  const oldDet = app.el("lb-fallback"); oldDet.open = true; await oldDet.fire("toggle"); oldDet.open = false; // closed before queued toggle fires
+  postDef.reject(Object.assign(new Error("down"), { network: true })); await submitP; await flush(); await oldDet.fire("toggle");
+  assert.deepEqual([app.el("lb-fallback").open, /提交中|正在提交/.test(app.html())], [true, false]);
   const app2 = await bootExam({ onFetch: async () => okJson({ entries: [], total: 0 }) });
   await app2.byId["btn-lb-enter"].click(); await flush(); await app2.el("btn-lb-submit-exam").click(); await flush();
   assert.deepEqual([app2.requests.filter((r) => r.m === "POST").length, app2.doc.activeElement.id], [0, "lb-handle-input"]);
