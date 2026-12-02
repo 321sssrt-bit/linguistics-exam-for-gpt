@@ -74,6 +74,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -102,7 +103,6 @@ html, body {
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
-  min-width: 0;
 }
 
 .cta-cluster {
@@ -143,6 +143,7 @@ html, body {
 .nav-link {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 6px 7px;
   border-radius: 6px;
   border: none;
@@ -190,6 +191,7 @@ html, body {
 .mode-switch {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px;
   border-radius: 7px;
   border: 1px solid var(--rule-soft);
@@ -205,6 +207,7 @@ html, body {
   border-radius: 5px;
   font-weight: 600;
   color: var(--ink-muted);
+  white-space: nowrap;
   transition: background-color 0.16s var(--ease-out), color 0.16s var(--ease-out);
 }
 
@@ -218,6 +221,7 @@ html, body {
 .print-key-toggle {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 5px;
   padding: 0 4px;
   font-size: var(--text-sm);
@@ -2100,6 +2104,20 @@ body.lb-open {
   }
 }
 
+/* Wrap toolbar in DOM order once viewport narrows to the 1240px container ceiling */
+@media (max-width: 1240px) {
+  .toolbar-inner {
+    gap: 8px 12px;
+    padding: 8px 14px;
+  }
+  .nav-cluster {
+    flex-wrap: wrap;
+  }
+  .cta-cluster {
+    margin-left: auto;
+  }
+}
+
 @media (max-width: 1080px) {
   .rage-quit-fab {
     top: auto;
@@ -2115,17 +2133,6 @@ body.lb-open {
   }
   .rage-quit-fab:active {
     transform: scale(0.97);
-  }
-  .toolbar-inner {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 8px 14px;
-  }
-  .nav-cluster {
-    flex-wrap: wrap;
-  }
-  .cta-cluster {
-    margin-left: auto;
   }
 }
 
