@@ -11,16 +11,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), g
 const files = { "./exams/manifest.json": read("exams/manifest.json"), "./exams/zebro.json": read("exams/zebro.json"), "./exams/leaderboard.json": read("exams/leaderboard.json") }, examSrc = read("assets/exam.js");
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 const defer = () => { let resolve, reject; return { promise: new Promise((res, rej) => { resolve = res; reject = rej; }), resolve, reject }; }, okJson = (o) => ({ ok: true, status: 200, text: async () => JSON.stringify(o) });
-const STATIC_IDS = ["paper-select", "toolbar-subtitle", "exam-sheet", "progress-text", "score-pill", "btn-hall", "btn-leaderboard", "btn-lb-enter", "btn-mode", "btn-print", "btn-reset", "btn-submit", "toggle-print-key", "unseal-overlay", "unseal-pack-list", "btn-unseal", "leaderboard-overlay", "btn-lb-close", "lb-tabs", "lb-body", "btn-rage-quit", "cheat-guard-overlay", "btn-cheat-cancel", "btn-cheat-confirm", "rage-quit-overlay", "rage-crimson-seal", "rage-quit-caption", "btn-rage-copy", "btn-rage-submit", "btn-rage-resume", "rage-copy-feedback"];
+const STATIC_IDS = ["paper-select", "toolbar-subtitle", "exam-sheet", "progress-text", "score-pill", "btn-hall", "btn-leaderboard", "btn-lb-enter", "btn-mode", "btn-print", "btn-reset", "btn-submit", "toggle-print-key", "unseal-overlay", "unseal-pack-list", "btn-unseal", "btn-unseal-leaderboard", "leaderboard-overlay", "btn-lb-close", "lb-tabs", "lb-body", "btn-rage-quit", "cheat-guard-overlay", "btn-cheat-cancel", "btn-cheat-confirm", "rage-quit-overlay", "rage-crimson-seal", "rage-quit-caption", "btn-rage-copy", "btn-rage-submit", "btn-rage-resume", "rage-copy-feedback"];
 
 function makeEl(doc, id = "", init = {}) {
   const ls = {}, cls = new Set(), noop = () => {};
   const el = {
     id, tagName: (init.tagName || "DIV").toUpperCase(), value: init.value ?? "", textContent: init.textContent ?? "", href: init.href ?? "", open: Boolean(init.open),
-    disabled: Boolean(init.disabled), checked: Boolean(init.checked), dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
+    disabled: Boolean(init.disabled), checked: Boolean(init.checked), inert: false, scrollTop: 0, focusOpts: null, dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
     classList: { add: (...a) => a.forEach((c) => cls.add(c)), remove: (...a) => a.forEach((c) => cls.delete(c)), toggle: (c, f) => ((f ?? !cls.has(c)) ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) },
     addEventListener: (t, fn) => (ls[t] ||= []).push(fn), setAttribute: noop, closest: () => null, scrollIntoView: noop, querySelectorAll: () => [], querySelector: () => null, contains: (n) => n === el,
-    focus() { if (!el.disabled && !init.isHidden?.()) doc.activeElement = el; },
+    focus(opts) { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.focusOpts = opts || null; } },
     select() { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.selectionStart = 0; el.selectionEnd = String(el.value).length; } },
     setSelectionRange(s, e, d = "none") { el.selectionStart = s; el.selectionEnd = e; el.selectionDirection = d; },
     async fire(t) { for (const fn of ls[t] || []) await fn({ target: el }); },
@@ -52,22 +52,24 @@ function attachContainer(doc, box) {
   box.querySelector = (sel) => (sel === "#lb-fallback summary" ? kids.find((e) => e.tagName === "SUMMARY") || null : null);
   return { html: () => html, byId: (id) => byId[id] || null };
 }
-async function bootExam({ localScores = [], onFetch } = {}) {
+async function bootExam({ localScores = [], onFetch, url = "https://example.test/?paper=zebro&skip=1" } = {}) {
   const store = new Map(localScores.length ? [["gpt_exam_local_scores_v1", JSON.stringify(localScores)]] : []), requests = [];
+  const initUrl = new URL(url);
+  const location = { href: initUrl.href, search: initUrl.search, hash: initUrl.hash, hostname: initUrl.hostname };
   const doc = { body: null, activeElement: null, querySelector: (s) => (s === 'meta[name="leaderboard-api"]' ? { content: "https://api.test" } : null), addEventListener: () => {} };
   doc.body = makeEl(doc, "body", { tagName: "BODY" }); doc.activeElement = doc.body;
   const byId = Object.fromEntries(STATIC_IDS.map((id) => [id, makeEl(doc, id)]));
-  for (const id of ["unseal-overlay", "leaderboard-overlay", "cheat-guard-overlay", "rage-quit-overlay"]) byId[id].classList.add("hidden");
+  for (const id of ["leaderboard-overlay", "cheat-guard-overlay", "rage-quit-overlay"]) byId[id].classList.add("hidden");
   const tabs = attachContainer(doc, byId["lb-tabs"]), body = attachContainer(doc, byId["lb-body"]); let sheetDyn = {};
   Object.defineProperty(byId["exam-sheet"], "innerHTML", { set(h) { sheetDyn = {}; for (const id of ["scorecard", "cand-name"]) if (h.includes(`id="${id}"`)) sheetDyn[id] = makeEl(doc, id); } });
   doc.getElementById = (id) => body.byId(id) || tabs.byId(id) || sheetDyn[id] || byId[id] || null;
   vm.runInNewContext(examSrc, {
-    window: { ExamGrading: grading, crypto: { subtle: globalThis.crypto.subtle, getRandomValues: (a) => globalThis.crypto.getRandomValues(a) }, scrollTo: () => {}, print: () => {}, history: { replaceState: () => {} }, location: { href: "https://example.test/?paper=zebro&skip=1", search: "?paper=zebro&skip=1", hostname: "example.test" }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } },
+    window: { ExamGrading: grading, crypto: { subtle: globalThis.crypto.subtle, getRandomValues: (a) => globalThis.crypto.getRandomValues(a) }, scrollTo: () => {}, print: () => {}, history: { replaceState: (_, __, next) => { const u = new URL(String(next), location.href); location.href = u.href; location.search = u.search; location.hash = u.hash; } }, location, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } },
     document: doc, fetch: async (u, o = {}) => { requests.push({ u, m: (o.method || "GET").toUpperCase() }); return u in files ? { ok: true, status: 200, text: async () => files[u], json: async () => JSON.parse(files[u]) } : onFetch(u, o); },
     URL, URLSearchParams, TextEncoder, Uint8Array, Uint32Array, DataView, AbortController, setTimeout, clearTimeout, navigator: { clipboard: { writeText: async () => {} } },
   });
   await flush();
-  return { doc, byId, requests, html: body.html, el: (id) => doc.getElementById(id), picks: () => byId["lb-body"].querySelectorAll("[data-lb-pick]"), submit: async () => { await byId["btn-submit"].click(); await flush(); }, reset: async () => { await byId["btn-reset"].click(); await flush(); } };
+  return { doc, byId, requests, location, html: body.html, el: (id) => doc.getElementById(id), picks: () => byId["lb-body"].querySelectorAll("[data-lb-pick]"), submit: async () => { await byId["btn-submit"].click(); await flush(); }, reset: async () => { await byId["btn-reset"].click(); await flush(); } };
 }
 test("three-state online API shows loading without fallback flicker, then transitions to ready or unavailable", async () => {
   const okGet = defer(), app = await bootExam({ onFetch: () => okGet.promise });
@@ -106,7 +108,9 @@ test("binds '提交中' strictly to the pending attempt; pre-submit copy and leg
   await app.byId["btn-lb-enter"].click(); await flush();
   assert.doesNotMatch(app.html(), /直接交卷并上榜|交卷并上榜/); assert.match(app.el("btn-lb-submit-exam").textContent, /本地交卷.*署名/); assert.match(app.html(), /本地交卷不会自动上传/);
   assert.equal(app.picks().filter((b) => b.dataset.lbPick === "old1").length, 0); assert.match(app.html(), /不可在线补交.*缺少完整答题字符串/s);
+  app.byId["lb-body"].scrollTop = 320;
   await app.picks().find((b) => b.dataset.lbPick === "h1").click(); await flush(); assert.match(app.html(), /已选中/); assert.doesNotMatch(app.html(), /提交中|正在提交/);
+  assert.deepEqual([app.byId["lb-body"].scrollTop, app.doc.activeElement.id], [320, "lb-handle-input"]);
   const submitP = app.el("btn-lb-submit-online").click(); await flush(); assert.match(app.html(), /提交中/);
   await app.byId["btn-lb-close"].click(); await app.reset(); await app.submit(); await app.byId["btn-lb-enter"].click(); await flush();
   assert.deepEqual([app.picks().some((b) => b.dataset.lbPick === "h1"), app.el("btn-clear-local-scores").disabled], [false, true]);
@@ -117,4 +121,36 @@ test("binds '提交中' strictly to the pending attempt; pre-submit copy and leg
   const app2 = await bootExam({ onFetch: async () => okJson({ entries: [], total: 0 }) });
   await app2.byId["btn-lb-enter"].click(); await flush(); await app2.el("btn-lb-submit-exam").click(); await flush();
   assert.deepEqual([app2.requests.filter((r) => r.m === "POST").length, app2.doc.activeElement.id], [0, "lb-handle-input"]);
+});
+test("envelope button and URL deep links open leaderboard without unsealing, keeping Astra benchmark on top", async () => {
+  const okBoard = async () => okJson({ entries: [], total: 0 });
+  const env = await bootExam({ url: "https://example.test/?paper=removed", onFetch: okBoard });
+  assert.deepEqual([env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert, env.byId["leaderboard-overlay"].classList.contains("hidden")], [false, false, true]);
+  await env.byId["btn-unseal-leaderboard"].click(); await flush();
+  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert], [false, false, true]);
+  assert.ok(env.html().includes("GPT-6.2 Astra") && env.html().indexOf("AI 基准线") < env.html().indexOf("社区金榜"));
+  await env.byId["btn-lb-close"].click();
+  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert], [true, false, false]);
+  for (const [deepUrl, expectedAfterClose] of [
+    ["https://example.test/?leaderboard=1", "https://example.test/"],
+    ["https://example.test/#LEADERBOARD", "https://example.test/"],
+    ["https://example.test/?paper=zebro&Leaderboard=true", "https://example.test/?paper=zebro"],
+  ]) {
+    const d = await bootExam({ url: deepUrl, onFetch: okBoard });
+    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].inert], [false, false, true]);
+    assert.ok(d.html().includes("GPT-6.2 Astra") && d.html().indexOf("AI 基准线") < d.html().indexOf("社区金榜"));
+    await d.byId["btn-lb-close"].click();
+    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].inert, d.location.href], [true, false, false, expectedAfterClose]);
+  }
+  const neg = await bootExam({ url: "https://example.test/?leaderboard=0", onFetch: okBoard });
+  assert.equal(neg.byId["leaderboard-overlay"].classList.contains("hidden"), true);
+  const g = defer(), enter = await bootExam({ onFetch: () => g.promise });
+  enter.byId["lb-body"].scrollTop = 240;
+  const openP = enter.byId["btn-lb-enter"].click(); await flush();
+  const h = enter.html();
+  assert.ok(h.indexOf("AI 基准线") >= 0 && h.indexOf("AI 基准线") < h.indexOf("提交成绩上榜") && h.indexOf("提交成绩上榜") < h.indexOf("社区金榜"));
+  assert.deepEqual([enter.doc.activeElement.id, enter.doc.activeElement.focusOpts?.preventScroll, enter.byId["lb-body"].scrollTop], ["btn-lb-submit-exam", true, 0]);
+  enter.byId["lb-body"].scrollTop = 180;
+  g.resolve(okJson({ entries: [], total: 0 })); await openP; await flush();
+  assert.equal(enter.byId["lb-body"].scrollTop, 180);
 });

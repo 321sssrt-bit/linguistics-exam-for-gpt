@@ -40,8 +40,8 @@
     leaderboardLoaded: false,
     leaderboardError: "",
     leaderboardTabPaperId: null,
-    // Opened via 「我要上榜」: the submit section comes first and gets focus.
-    leaderboardSubmitFirst: false,
+    // Opened via 「我要上榜」: keep the submit card/guide visible, highlighted, and focused.
+    leaderboardFocusSubmit: false,
     // Local record picked via 「提交这次」 (null = this session's attempt).
     lbSubmitAttemptId: null,
     // Three-state online API status: "loading" | "ready" | "unavailable".
@@ -73,6 +73,7 @@
     unsealOverlay: document.getElementById("unseal-overlay"),
     unsealPackList: document.getElementById("unseal-pack-list"),
     btnUnseal: document.getElementById("btn-unseal"),
+    btnUnsealLeaderboard: document.getElementById("btn-unseal-leaderboard"),
     lbOverlay: document.getElementById("leaderboard-overlay"),
     lbClose: document.getElementById("btn-lb-close"),
     lbTabs: document.getElementById("lb-tabs"),
@@ -809,7 +810,7 @@
     const openLbBtn = document.getElementById("btn-open-leaderboard");
     if (openLbBtn) {
       openLbBtn.addEventListener("click", () =>
-        openLeaderboard(state.currentPaperId, { submitFirst: !state.peekedAnswers }),
+        openLeaderboard(state.currentPaperId, { focusSubmit: !state.peekedAnswers }),
       );
     }
 
@@ -1219,23 +1220,26 @@
         (el) => el.dataset.lbPaper === activePaperId && !el.disabled,
       );
     if (activeTab) {
-      activeTab.focus();
+      activeTab.focus({ preventScroll: true });
       return true;
     }
     if (els.lbClose && !els.lbClose.disabled) {
-      els.lbClose.focus();
+      els.lbClose.focus({ preventScroll: true });
       return true;
     }
     return false;
   }
 
-  // Focus the first actionable control of the submit section (handle input, 交卷, 启封…).
-  function focusLeaderboardSubmit() {
+  // Focus the first actionable control of the submit section; preventScroll defaults to true so opening keeps the top benchmark visible.
+  function focusLeaderboardSubmit({ preventScroll = true } = {}) {
     const ids = ["lb-handle-input", "btn-lb-pick-best", "btn-lb-submit-exam", "btn-lb-open-paper", "btn-lb-clean-retry"];
     for (const id of ids) {
       const el = document.getElementById(id);
       if (!el || el.disabled) continue;
-      el.focus();
+      el.focus({ preventScroll });
+      if (!preventScroll) {
+        ((typeof el.closest === "function" && el.closest(".lb-submit-card")) || el).scrollIntoView({ block: "start" });
+      }
       if (id === "lb-handle-input" && typeof el.select === "function") el.select();
       return true;
     }
@@ -1247,7 +1251,7 @@
     if (!captured) {
       const active = document.activeElement;
       if (!active || active === document.body) {
-        if (state.leaderboardSubmitFirst) focusLeaderboardSubmit();
+        if (state.leaderboardFocusSubmit) focusLeaderboardSubmit();
         else focusLeaderboardDefault();
       }
       return;
@@ -1270,7 +1274,7 @@
       target = els.lbBody.querySelector("#lb-fallback summary");
     }
     if (target && !target.disabled) {
-      target.focus();
+      target.focus({ preventScroll: true });
       if (document.activeElement === target) {
         if (captured.kind === "handle-input" && typeof target.setSelectionRange === "function") {
           const len = target.value.length;
@@ -1281,12 +1285,13 @@
         return;
       }
     }
-    if (state.leaderboardSubmitFirst) focusLeaderboardSubmit();
+    if (state.leaderboardFocusSubmit) focusLeaderboardSubmit();
     else focusLeaderboardDefault();
   }
 
-  function renderLeaderboardModal({ syncFallback = true } = {}) {
+  function renderLeaderboardModal({ syncFallback = true, resetScroll = false } = {}) {
     if (!els.lbTabs || !els.lbBody) return;
+    const prevScrollTop = els.lbBody.scrollTop || 0;
     const capturedFocus = captureLeaderboardFocus();
     const prevFallback = syncFallback ? document.getElementById("lb-fallback") : null;
     const prevFallbackOpen = Boolean(prevFallback && prevFallback.open);
@@ -1316,7 +1321,7 @@
         state.leaderboardTabPaperId = paperId;
         if (!state.lbSubmit.pending) state.lbSubmitAttemptId = null;
         const onlinePromise = loadOnlineLeaderboard(paperId);
-        renderLeaderboardModal({ syncFallback: false });
+        renderLeaderboardModal({ syncFallback: false, resetScroll: true });
         await onlinePromise;
         if (!els.lbOverlay.classList.contains("hidden") && getActiveLeaderboardPaperId() === paperId) {
           renderLeaderboardModal();
@@ -1401,6 +1406,7 @@
 
     let submitHtml = "";
     let submitMode = "unavailable";
+    const submitCardClass = state.leaderboardFocusSubmit ? "lb-submit-card is-submit-focus" : "lb-submit-card";
     if (!pendingLocal && !pickedLocal && liveAttempt && liveAttempt.peekedAnswers) {
       submitHtml = `
         <section class="lb-section">
@@ -1478,7 +1484,7 @@
             <h3 class="lb-section-title">${onlineReady || onlineLoading ? "提交成绩上榜" : "一键生成登榜申请"}</h3>
             <span class="lb-section-meta">${onlineReady ? "ONLINE · SERVER REGRADED" : onlineLoading ? "ONLINE · 加载中" : "GITHUB ISSUE / PR JSON"}</span>
           </div>
-          <div class="lb-submit-card">
+          <div class="${submitCardClass}">
             ${targetNoteHtml}
             <div class="lb-handle-row">
               <label for="lb-handle-input"><strong>上榜署名（Handle）：</strong></label>
@@ -1511,7 +1517,7 @@
           </div>
         </section>
       `;
-    } else if (state.leaderboardSubmitFirst) {
+    } else if (state.leaderboardFocusSubmit) {
       // Opened via 「我要上榜」 with nothing to submit yet for this paper: show how to get there.
       const isCurrentPaper = activePaperId === state.currentPaperId && state.paper;
       const tabPaper = papers.find((p) => p.id === activePaperId);
@@ -1552,7 +1558,7 @@
             <h3 class="lb-section-title">提交成绩上榜</h3>
             <span class="lb-section-meta">先本地交卷，再确认上传</span>
           </div>
-          <div class="lb-submit-card">${bestLocalHtml}${guideBody}</div>
+          <div class="${submitCardClass}">${bestLocalHtml}${guideBody}</div>
         </section>
       `;
     }
@@ -1673,9 +1679,8 @@
       </section>
     `;
 
-    els.lbBody.innerHTML = state.leaderboardSubmitFirst
-      ? `${errorHtml}${submitHtml}${communityHtml}${benchHtml}${localHtml}`
-      : `${errorHtml}${benchHtml}${submitHtml}${communityHtml}${localHtml}`;
+    // Always keep the AI benchmark (Astra) anchored at the top across every entry point.
+    els.lbBody.innerHTML = `${errorHtml}${benchHtml}${submitHtml}${communityHtml}${localHtml}`;
 
     const submitExamBtn = document.getElementById("btn-lb-submit-exam");
     if (submitExamBtn) {
@@ -1696,10 +1701,10 @@
       btn.addEventListener("click", () => {
         if (state.lbSubmit.pending) return;
         state.lbSubmitAttemptId = btn.dataset.lbPick;
-        state.leaderboardSubmitFirst = true;
+        state.leaderboardFocusSubmit = true;
         state.lbSubmit = { pending: false, attemptId: null, record: null, message: "", fallbackOpen: false };
         renderLeaderboardModal({ syncFallback: false });
-        focusLeaderboardSubmit();
+        focusLeaderboardSubmit({ preventScroll: false });
       });
     });
     const targetResetBtn = document.getElementById("btn-lb-target-reset");
@@ -1844,25 +1849,62 @@
     }
 
     restoreLeaderboardFocus(capturedFocus);
+    els.lbBody.scrollTop = resetScroll ? 0 : prevScrollTop;
+  }
+
+  function isLeaderboardParamTruthy(val) {
+    const v = String(val ?? "").trim().toLowerCase();
+    return v === "" || v === "1" || v === "true" || v === "yes";
+  }
+
+  function isLeaderboardHash(hash) {
+    return String(hash || "").replace(/^#\/?/, "").trim().toLowerCase() === "leaderboard";
+  }
+
+  function hasLeaderboardDeepLink() {
+    const url = new URL(window.location.href);
+    for (const [key, val] of url.searchParams.entries()) {
+      if (key.toLowerCase() === "leaderboard" && isLeaderboardParamTruthy(val)) return true;
+    }
+    return isLeaderboardHash(url.hash);
+  }
+
+  function clearLeaderboardDeepLink() {
+    const url = new URL(window.location.href);
+    let changed = false;
+    for (const [key, val] of Array.from(url.searchParams.entries())) {
+      if (key.toLowerCase() === "leaderboard" && isLeaderboardParamTruthy(val)) {
+        url.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    if (isLeaderboardHash(url.hash)) {
+      url.hash = "";
+      changed = true;
+    }
+    if (changed) window.history.replaceState({}, "", url);
   }
 
   async function openLeaderboard(paperId, options = {}) {
     if (!els.lbOverlay) return;
     state.leaderboardTabPaperId =
       paperId || state.currentPaperId || (state.manifest[0] && state.manifest[0].id) || "zebro";
-    state.leaderboardSubmitFirst = Boolean(options.submitFirst);
+    state.leaderboardFocusSubmit = Boolean(options.focusSubmit);
     if (!state.lbSubmit.pending) state.lbSubmitAttemptId = null;
     els.lbOverlay.classList.remove("hidden");
+    if (els.unsealOverlay) els.unsealOverlay.inert = true;
     document.body.classList.add("lb-open");
+    if (els.lbBody) els.lbBody.scrollTop = 0;
     if (!state.lbSubmit.pending) state.lbSubmit = { pending: false, attemptId: null, record: null, message: "", fallbackOpen: false };
     // Static board first (local file), then the online board with a timeout.
     if (!state.leaderboardLoaded) await loadStaticLeaderboard();
     if (els.lbOverlay.classList.contains("hidden")) return;
     const tabPaperId = state.leaderboardTabPaperId;
     const onlinePromise = loadOnlineLeaderboard(tabPaperId);
-    renderLeaderboardModal({ syncFallback: false });
-    if (state.leaderboardSubmitFirst) focusLeaderboardSubmit();
+    renderLeaderboardModal({ syncFallback: false, resetScroll: true });
+    if (state.leaderboardFocusSubmit) focusLeaderboardSubmit();
     else focusLeaderboardDefault();
+    if (els.lbBody) els.lbBody.scrollTop = 0;
     await onlinePromise;
     if (!els.lbOverlay.classList.contains("hidden") && getActiveLeaderboardPaperId() === tabPaperId) {
       renderLeaderboardModal();
@@ -1872,7 +1914,9 @@
   function closeLeaderboard() {
     if (!els.lbOverlay) return;
     els.lbOverlay.classList.add("hidden");
+    if (els.unsealOverlay) els.unsealOverlay.inert = false;
     document.body.classList.remove("lb-open");
+    clearLeaderboardDeepLink();
   }
 
   function renderUnsealPacks() {
@@ -1975,7 +2019,8 @@
 
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("paper");
-      selectedPackId = requested || (state.manifest[0] && state.manifest[0].id);
+      const requestedEntry = state.manifest.find((m) => m.id === requested) || state.manifest[0];
+      selectedPackId = requestedEntry ? requestedEntry.id : null;
       const lbPromise = loadStaticLeaderboard();
       if (params.get("skip") === "1") {
         if (els.unsealOverlay) els.unsealOverlay.classList.add("hidden");
@@ -1985,6 +2030,9 @@
         await loadPaper(selectedPackId);
       }
       await lbPromise;
+      if (hasLeaderboardDeepLink()) {
+        openLeaderboard(state.currentPaperId || selectedPackId);
+      }
     } catch (err) {
       els.sheet.innerHTML = `
         <div class="loading-box">
@@ -2011,7 +2059,11 @@
   }
 
   if (els.btnLbEnter) {
-    els.btnLbEnter.addEventListener("click", () => openLeaderboard(state.currentPaperId, { submitFirst: true }));
+    els.btnLbEnter.addEventListener("click", () => openLeaderboard(state.currentPaperId, { focusSubmit: true }));
+  }
+
+  if (els.btnUnsealLeaderboard) {
+    els.btnUnsealLeaderboard.addEventListener("click", () => openLeaderboard(selectedPackId || state.currentPaperId));
   }
 
   if (els.lbClose) {
