@@ -14,29 +14,32 @@
   <div class="unseal-overlay no-print" id="unseal-overlay" role="dialog" aria-modal="true" aria-labelledby="unseal-heading">
     <div class="envelope-half envelope-top"></div>
     <div class="envelope-half envelope-bottom"></div>
-    <div class="unseal-card" id="unseal-card">
-      <div class="unseal-brand">
-        <img src="./assets/icon.svg" alt="Linguistics Exam for GPT" width="48" height="48" class="unseal-icon" />
-        <div class="unseal-brand-copy">
-          <h1 id="unseal-heading" class="unseal-title">外语（GPT 语）试卷袋</h1>
-          <p class="unseal-sub">选择一套真题卷册，撕开密封条开始作答</p>
-        </div>
-        <span class="unseal-stamp" aria-label="绝密启封前">绝密 ★ 启封前</span>
-      </div>
-      <div class="pack-list" id="unseal-pack-list" role="radiogroup" aria-label="选择要启封的卷册"></div>
-      <div class="seal-strip-wrap">
-        <div class="seal-track" aria-hidden="true">
-          <div class="seal-band" id="seal-band">
-            <span>✂ 密封线 · 严禁提前窥视 JSON 答案 ✂</span>
+    <div class="unseal-stage">
+      <div class="unseal-card" id="unseal-card">
+        <div class="unseal-brand">
+          <img src="./assets/icon.svg" alt="Linguistics Exam for GPT" width="48" height="48" class="unseal-icon" />
+          <div class="unseal-brand-copy">
+            <h1 id="unseal-heading" class="unseal-title">外语（GPT 语）试卷袋</h1>
+            <p class="unseal-sub">选择一套真题卷册，撕开密封条开始作答</p>
           </div>
+          <span class="unseal-stamp" aria-label="绝密启封前">绝密 ★ 启封前</span>
         </div>
-        <button type="button" class="btn btn-primary unseal-btn" id="btn-unseal">
-          撕开密封条 · 启封开考
-        </button>
-        <button type="button" class="btn btn-secondary unseal-lb-btn" id="btn-unseal-leaderboard">
-          查看金榜
-        </button>
+        <div class="pack-list" id="unseal-pack-list" role="radiogroup" aria-label="选择要启封的卷册"></div>
+        <div class="seal-strip-wrap">
+          <div class="seal-track" aria-hidden="true">
+            <div class="seal-band" id="seal-band">
+              <span>✂ 密封线 · 严禁提前窥视 JSON 答案 ✂</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary unseal-btn" id="btn-unseal">
+            撕开密封条 · 启封开考
+          </button>
+        </div>
       </div>
+      <button type="button" class="unseal-lb-btn" id="btn-unseal-leaderboard">
+        <span>查看金榜</span>
+        <span class="unseal-lb-arrow" aria-hidden="true">→</span>
+      </button>
     </div>
   </div>
 
