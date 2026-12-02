@@ -74,6 +74,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -102,7 +103,6 @@ html, body {
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
-  min-width: 0;
 }
 
 .cta-cluster {
@@ -126,6 +126,7 @@ html, body {
   background-repeat: no-repeat;
   background-position: right 9px center;
   color: var(--ink);
+  min-width: 0;
   max-width: 180px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -143,6 +144,7 @@ html, body {
 .nav-link {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 6px 7px;
   border-radius: 6px;
   border: none;
@@ -190,6 +192,7 @@ html, body {
 .mode-switch {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px;
   border-radius: 7px;
   border: 1px solid var(--rule-soft);
@@ -205,6 +208,7 @@ html, body {
   border-radius: 5px;
   font-weight: 600;
   color: var(--ink-muted);
+  white-space: nowrap;
   transition: background-color 0.16s var(--ease-out), color 0.16s var(--ease-out);
 }
 
@@ -218,6 +222,7 @@ html, body {
 .print-key-toggle {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 5px;
   padding: 0 4px;
   font-size: var(--text-sm);
@@ -2100,6 +2105,25 @@ body.lb-open {
   }
 }
 
+/* Two-row toolbar once viewport reaches the 1240px container ceiling */
+@media (max-width: 1240px) {
+  .toolbar-inner {
+    gap: 8px 12px;
+    padding: 8px 16px;
+  }
+  .cta-cluster {
+    margin-left: auto;
+  }
+  .nav-cluster {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding-top: 8px;
+    border-top: 1px solid #eef0f4;
+  }
+}
+
 @media (max-width: 1080px) {
   .rage-quit-fab {
     top: auto;
@@ -2115,17 +2139,6 @@ body.lb-open {
   }
   .rage-quit-fab:active {
     transform: scale(0.97);
-  }
-  .toolbar-inner {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 8px 14px;
-  }
-  .nav-cluster {
-    flex-wrap: wrap;
-  }
-  .cta-cluster {
-    margin-left: auto;
   }
 }
 
@@ -2143,10 +2156,15 @@ body.lb-open {
     display: none;
   }
   .nav-cluster {
-    flex: 1 1 auto;
+    order: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    padding-top: 0;
+    border-top: none;
     gap: 4px;
   }
   .select-input {
+    flex: 1 1 80px;
     max-width: 148px;
     padding: 4px 24px 4px 8px;
   }
