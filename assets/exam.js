@@ -1238,7 +1238,7 @@
       if (!el || el.disabled) continue;
       el.focus({ preventScroll });
       if (!preventScroll) {
-        ((typeof el.closest === "function" && el.closest(".lb-submit-card")) || el).scrollIntoView({ block: "nearest" });
+        ((typeof el.closest === "function" && el.closest(".lb-submit-card")) || el).scrollIntoView({ block: "start" });
       }
       if (id === "lb-handle-input" && typeof el.select === "function") el.select();
       return true;
