@@ -36,7 +36,7 @@
       loadingSeq: {},
       apiReqSeq: 0,
     },
-    lbSubmit: { pending: false, message: "", fallbackOpen: false },
+    lbSubmit: { pending: false, attemptId: null, message: "", fallbackOpen: false },
     leaderboardLoaded: false,
     leaderboardError: "",
     leaderboardTabPaperId: null,
@@ -92,6 +92,8 @@
   let selectedPackId = null;
   let attemptSeq = 0;
   let saveSeq = 0;
+  let renderedFallbackOpen = false;
+  let renderedFallbackTargetId = "";
 
   // Pure-JS SHA-256 fallback (for non-secure contexts like file:// or plain HTTP LAN)
   function sha256Fallback(str) {
@@ -1193,19 +1195,7 @@
     const active = document.activeElement;
     if (!active || active === document.body) return null;
     if (active === els.lbClose) return { kind: "keep" };
-    const inTabs =
-      typeof els.lbTabs.contains === "function"
-        ? els.lbTabs.contains(active)
-        : Boolean(active.dataset && active.dataset.lbPaper);
-    const inBody =
-      typeof els.lbBody.contains === "function"
-        ? els.lbBody.contains(active)
-        : Boolean(
-            (active.id && (active.id.startsWith("lb-") || active.id.startsWith("btn-lb-") || active.id === "btn-clear-local-scores")) ||
-              (active.dataset && active.dataset.lbPick) ||
-              active.tagName === "SUMMARY",
-          );
-    if (!inTabs && !inBody) return null;
+    if (!els.lbTabs.contains(active) && !els.lbBody.contains(active)) return null;
     if (active.id === "lb-handle-input") {
       return {
         kind: "handle-input",
@@ -1278,18 +1268,20 @@
       target = Array.from(els.lbBody.querySelectorAll("[data-lb-pick]")).find(
         (el) => el.dataset.lbPick === captured.attemptId,
       );
-    } else if (captured.kind === "fallback-summary" && typeof els.lbBody.querySelector === "function") {
+    } else if (captured.kind === "fallback-summary") {
       target = els.lbBody.querySelector("#lb-fallback summary");
     }
     if (target && !target.disabled) {
       target.focus();
-      if (captured.kind === "handle-input" && typeof target.setSelectionRange === "function") {
-        const len = target.value.length;
-        const start = captured.selectionStart === null ? len : Math.min(captured.selectionStart, len);
-        const end = captured.selectionEnd === null ? start : Math.min(captured.selectionEnd, len);
-        target.setSelectionRange(start, end, captured.selectionDirection || "none");
+      if (document.activeElement === target) {
+        if (captured.kind === "handle-input" && typeof target.setSelectionRange === "function") {
+          const len = target.value.length;
+          const start = captured.selectionStart === null ? len : Math.min(captured.selectionStart, len);
+          const end = captured.selectionEnd === null ? start : Math.min(captured.selectionEnd, len);
+          target.setSelectionRange(start, end, captured.selectionDirection || "none");
+        }
+        return;
       }
-      return;
     }
     if (state.leaderboardSubmitFirst) focusLeaderboardSubmit();
     else focusLeaderboardDefault();
@@ -1298,6 +1290,8 @@
   function renderLeaderboardModal() {
     if (!els.lbTabs || !els.lbBody) return;
     const capturedFocus = captureLeaderboardFocus();
+    const prevFallback = document.getElementById("lb-fallback");
+    const prevFallbackOpen = Boolean(prevFallback && prevFallback.open);
     const activePaperId = getActiveLeaderboardPaperId();
     const papers = state.manifest.length
       ? state.manifest
@@ -1339,12 +1333,17 @@
         ? state.lastSubmission
         : null;
     const latestPlayer = liveAttempt || paperLocal[0] || null;
-    // What the submit form sends: a local record picked via 「提交这次」, else this session's attempt.
-    const pickedLocal = state.lbSubmitAttemptId
+    // What the submit form sends: the in-flight attempt if pending, else a picked local record, else this session's attempt.
+    const pendingAttemptId = state.lbSubmit.pending ? state.lbSubmit.attemptId : null;
+    const pendingLocal = pendingAttemptId
+      ? paperLocal.find((r) => r.id === pendingAttemptId && isSubmittableRecord(r)) || null
+      : null;
+    const pickedLocal = !pendingLocal && state.lbSubmitAttemptId
       ? paperLocal.find((r) => r.id === state.lbSubmitAttemptId && isSubmittableRecord(r)) || null
       : null;
-    const submitTarget = pickedLocal || (liveAttempt && !liveAttempt.peekedAnswers ? liveAttempt : null);
+    const submitTarget = pendingLocal || pickedLocal || (liveAttempt && !liveAttempt.peekedAnswers ? liveAttempt : null);
     const isLiveTarget = Boolean(submitTarget && liveAttempt && submitTarget.id === liveAttempt.id);
+    const isTargetPending = Boolean(submitTarget && pendingAttemptId && submitTarget.id === pendingAttemptId);
     const submittableLocal = paperLocal.filter(isSubmittableRecord);
 
     const benchmarks = (state.leaderboard.benchmarks || []).filter((b) => b.paperId === activePaperId);
@@ -1405,7 +1404,7 @@
 
     let submitHtml = "";
     let submitMode = "unavailable";
-    if (!pickedLocal && liveAttempt && liveAttempt.peekedAnswers) {
+    if (!pendingLocal && !pickedLocal && liveAttempt && liveAttempt.peekedAnswers) {
       submitHtml = `
         <section class="lb-section">
           <div class="lb-section-head">
@@ -1447,11 +1446,19 @@
               : "unavailable";
       const onlineReady = submitMode === "ready";
       const onlineLoading = submitMode === "loading";
+      if (
+        prevFallback &&
+        renderedFallbackTargetId === submitTarget.id &&
+        prevFallbackOpen !== renderedFallbackOpen &&
+        state.lbSubmit.fallbackOpen === renderedFallbackOpen
+      ) {
+        state.lbSubmit.fallbackOpen = prevFallbackOpen;
+      }
       const targetNoteHtml = isLiveTarget
         ? ""
         : `
           <div class="lb-target-note">
-            <span>${state.lbSubmit.pending ? "正在提交本机记录" : "已选中本机记录"}：<strong>${esc(formatShortTime(submitTarget.timestamp) || submitTarget.date || "")}</strong> 交卷的那次</span>
+            <span>${isTargetPending ? "正在提交本机记录" : "已选中本机记录"}：<strong>${esc(formatShortTime(submitTarget.timestamp) || submitTarget.date || "")}</strong> 交卷的那次</span>
             ${liveAttempt && !liveAttempt.peekedAnswers
               ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-lb-target-reset" ${state.lbSubmit.pending ? "disabled" : ""}>改回提交本次</button>`
               : `<button type="button" class="btn btn-ghost btn-sm" id="btn-lb-target-reset" ${state.lbSubmit.pending ? "disabled" : ""}>取消</button>`}
@@ -1627,15 +1634,18 @@
             const shortHash = String(r.answerSha256 || "").slice(0, 12);
             const isCurrent = liveAttempt && r.id === liveAttempt.id;
             const isTarget = submitTarget && r.id === submitTarget.id;
+            const isPendingRow = Boolean(pendingAttemptId && r.id === pendingAttemptId);
             const canSubmit = isSubmittableRecord(r);
             const isLegacyNoAnswers = Boolean(r && !r.peekedAnswers && !canSubmit);
-            const pickHtml = isTarget
-              ? `<span class="lb-badge win">${state.lbSubmit.pending ? "提交中" : "已选中"}</span>`
-              : canSubmit
-                ? `<button type="button" class="btn btn-ghost btn-sm lb-local-pick" data-lb-pick="${esc(r.id)}">提交这次</button>`
-                : isLegacyNoAnswers
-                  ? `<span class="lb-badge">不可在线补交</span>`
-                  : "";
+            const pickHtml = isPendingRow
+              ? `<span class="lb-badge win">提交中</span>`
+              : isTarget
+                ? `<span class="lb-badge win">已选中</span>`
+                : canSubmit
+                  ? `<button type="button" class="btn btn-ghost btn-sm lb-local-pick" data-lb-pick="${esc(r.id)}"${state.lbSubmit.pending ? " disabled" : ""}>提交这次</button>`
+                  : isLegacyNoAnswers
+                    ? `<span class="lb-badge">不可在线补交</span>`
+                    : "";
             const legacyReasonHtml = isLegacyNoAnswers
               ? `<p class="lb-submit-note" style="flex-basis:100%">旧版记录仅存作答摘要、缺少完整答题字符串，无法通过服务器复核，不能在线补交。</p>`
               : "";
@@ -1697,7 +1707,7 @@
         if (state.lbSubmit.pending) return;
         state.lbSubmitAttemptId = btn.dataset.lbPick;
         state.leaderboardSubmitFirst = true;
-        state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+        state.lbSubmit = { pending: false, attemptId: null, message: "", fallbackOpen: false };
         renderLeaderboardModal();
         focusLeaderboardSubmit();
       });
@@ -1707,7 +1717,7 @@
       targetResetBtn.addEventListener("click", () => {
         if (state.lbSubmit.pending) return;
         state.lbSubmitAttemptId = null;
-        state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+        state.lbSubmit = { pending: false, attemptId: null, message: "", fallbackOpen: false };
         renderLeaderboardModal();
         focusLeaderboardSubmit();
       });
@@ -1734,6 +1744,16 @@
       state.lbSubmit.message = text;
       if (copyFb) copyFb.textContent = text;
     };
+
+    const fallbackDetails = document.getElementById("lb-fallback");
+    renderedFallbackOpen = Boolean(fallbackDetails && state.lbSubmit.fallbackOpen);
+    renderedFallbackTargetId = fallbackDetails && submitTarget ? submitTarget.id : "";
+    if (fallbackDetails) {
+      fallbackDetails.addEventListener("toggle", () => {
+        state.lbSubmit.fallbackOpen = Boolean(fallbackDetails.open);
+        renderedFallbackOpen = state.lbSubmit.fallbackOpen;
+      });
+    }
 
     if (submitTarget && handleInput) {
       const syncSubmissionOutput = () => {
@@ -1777,7 +1797,7 @@
             handleInput.focus();
             return;
           }
-          state.lbSubmit = { pending: true, message: "服务器复核中…", fallbackOpen: false };
+          state.lbSubmit = { pending: true, attemptId: submitTarget.id, message: "服务器复核中…", fallbackOpen: false };
           renderLeaderboardModal();
           let refocusHandle = false;
           try {
@@ -1788,6 +1808,7 @@
             const rankText = describeRank(result.entry, result.rank);
             state.lbSubmit = {
               pending: false,
+              attemptId: null,
               fallbackOpen: false,
               message: result.improved
                 ? `上榜成功！复核得分 ${result.entry.totalScore}，当前${rankText}`
@@ -1797,6 +1818,7 @@
             const serviceDown = !err || err.network || !err.code || (err.status && err.status >= 500);
             state.lbSubmit = {
               pending: false,
+              attemptId: null,
               fallbackOpen: serviceDown,
               message: serviceDown
                 ? `提交失败（${(err && err.message) || "网络错误"}），可用下方备用方式登榜`
@@ -1840,7 +1862,7 @@
     if (!state.lbSubmit.pending) state.lbSubmitAttemptId = null;
     els.lbOverlay.classList.remove("hidden");
     document.body.classList.add("lb-open");
-    if (!state.lbSubmit.pending) state.lbSubmit = { pending: false, message: "", fallbackOpen: false };
+    if (!state.lbSubmit.pending) state.lbSubmit = { pending: false, attemptId: null, message: "", fallbackOpen: false };
     // Static board first (local file), then the online board with a timeout.
     if (!state.leaderboardLoaded) await loadStaticLeaderboard();
     if (els.lbOverlay.classList.contains("hidden")) return;
