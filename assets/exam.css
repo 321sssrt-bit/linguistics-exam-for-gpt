@@ -1838,8 +1838,10 @@ body.lb-open {
   background: #fafbfc;
 }
 
-.lb-table tbody tr:last-child td {
-  border-bottom: none;
+@media (min-width: 721px) {
+  .lb-table tbody tr:last-child td {
+    border-bottom: none;
+  }
 }
 
 .lb-table th.lb-num-col,
@@ -2414,12 +2416,23 @@ body.lb-open {
     overflow-x: visible;
   }
   .lb-table {
+    position: relative;
     display: block;
     table-layout: auto;
   }
-  .lb-table colgroup,
-  .lb-table thead {
+  .lb-table colgroup {
     display: none;
+  }
+  .lb-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   .lb-table tbody {
     display: flex;
@@ -2553,8 +2566,18 @@ body.lb-open {
     text-overflow: ellipsis;
   }
   .lb-table td.lb-col-date {
+    position: relative;
     grid-column: 5 / 7;
     text-align: right;
+    white-space: nowrap;
+  }
+  .lb-table td.lb-col-date::before {
+    content: attr(data-label) " ";
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
     white-space: nowrap;
   }
   .lb-local-list {
