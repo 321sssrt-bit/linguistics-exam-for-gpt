@@ -17,10 +17,10 @@ function makeEl(doc, id = "", init = {}) {
   const ls = {}, cls = new Set(), noop = () => {};
   const el = {
     id, tagName: (init.tagName || "DIV").toUpperCase(), value: init.value ?? "", textContent: init.textContent ?? "", href: init.href ?? "", open: Boolean(init.open),
-    disabled: Boolean(init.disabled), checked: Boolean(init.checked), dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
+    disabled: Boolean(init.disabled), checked: Boolean(init.checked), inert: false, scrollTop: 0, focusOpts: null, dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
     classList: { add: (...a) => a.forEach((c) => cls.add(c)), remove: (...a) => a.forEach((c) => cls.delete(c)), toggle: (c, f) => ((f ?? !cls.has(c)) ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) },
     addEventListener: (t, fn) => (ls[t] ||= []).push(fn), setAttribute: noop, closest: () => null, scrollIntoView: noop, querySelectorAll: () => [], querySelector: () => null, contains: (n) => n === el,
-    focus() { if (!el.disabled && !init.isHidden?.()) doc.activeElement = el; },
+    focus(opts) { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.focusOpts = opts || null; } },
     select() { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.selectionStart = 0; el.selectionEnd = String(el.value).length; } },
     setSelectionRange(s, e, d = "none") { el.selectionStart = s; el.selectionEnd = e; el.selectionDirection = d; },
     async fire(t) { for (const fn of ls[t] || []) await fn({ target: el }); },
@@ -122,36 +122,33 @@ test("binds '提交中' strictly to the pending attempt; pre-submit copy and leg
 });
 test("envelope button and URL deep links open leaderboard without unsealing, keeping Astra benchmark on top", async () => {
   const okBoard = async () => okJson({ entries: [], total: 0 });
-  const env = await bootExam({ url: "https://example.test/", onFetch: okBoard });
-  assert.equal(env.byId["unseal-overlay"].classList.contains("hidden"), false);
-  assert.equal(env.byId["leaderboard-overlay"].classList.contains("hidden"), true);
+  const env = await bootExam({ url: "https://example.test/?paper=removed", onFetch: okBoard });
+  assert.deepEqual([env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert, env.byId["leaderboard-overlay"].classList.contains("hidden")], [false, false, true]);
   await env.byId["btn-unseal-leaderboard"].click(); await flush();
-  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden")], [false, false]);
-  assert.ok(env.html().indexOf("AI 基准线") >= 0 && env.html().indexOf("AI 基准线") < env.html().indexOf("社区金榜"));
+  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert], [false, false, true]);
+  assert.ok(env.html().includes("GPT-6.2 Astra") && env.html().indexOf("AI 基准线") < env.html().indexOf("社区金榜"));
   await env.byId["btn-lb-close"].click();
-  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden")], [true, false]);
+  assert.deepEqual([env.byId["leaderboard-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].classList.contains("hidden"), env.byId["unseal-overlay"].inert], [true, false, false]);
   for (const [deepUrl, expectedAfterClose] of [
     ["https://example.test/?leaderboard=1", "https://example.test/"],
     ["https://example.test/#LEADERBOARD", "https://example.test/"],
     ["https://example.test/?paper=zebro&Leaderboard=true", "https://example.test/?paper=zebro"],
   ]) {
     const d = await bootExam({ url: deepUrl, onFetch: okBoard });
-    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden")], [false, false]);
+    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].inert], [false, false, true]);
     assert.ok(d.html().includes("GPT-6.2 Astra") && d.html().indexOf("AI 基准线") < d.html().indexOf("社区金榜"));
     await d.byId["btn-lb-close"].click();
-    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden"), d.location.href], [true, false, expectedAfterClose]);
+    assert.deepEqual([d.byId["leaderboard-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].classList.contains("hidden"), d.byId["unseal-overlay"].inert, d.location.href], [true, false, false, expectedAfterClose]);
   }
   const neg = await bootExam({ url: "https://example.test/?leaderboard=0", onFetch: okBoard });
   assert.equal(neg.byId["leaderboard-overlay"].classList.contains("hidden"), true);
-  const enter = await bootExam({ onFetch: okBoard });
-  for (const trigger of ["btn-leaderboard", "btn-lb-enter"]) {
-    await enter.byId[trigger].click(); await flush();
-    const h = enter.html();
-    assert.ok(h.indexOf("AI 基准线") >= 0 && h.indexOf("AI 基准线") < h.indexOf("社区金榜"));
-    if (trigger === "btn-lb-enter") {
-      assert.ok(h.indexOf("AI 基准线") < h.indexOf("提交成绩上榜") && h.indexOf("提交成绩上榜") < h.indexOf("社区金榜"));
-      assert.equal(enter.doc.activeElement.id, "btn-lb-submit-exam");
-    }
-    await enter.byId["btn-lb-close"].click();
-  }
+  const g = defer(), enter = await bootExam({ onFetch: () => g.promise });
+  enter.byId["lb-body"].scrollTop = 240;
+  const openP = enter.byId["btn-lb-enter"].click(); await flush();
+  const h = enter.html();
+  assert.ok(h.indexOf("AI 基准线") >= 0 && h.indexOf("AI 基准线") < h.indexOf("提交成绩上榜") && h.indexOf("提交成绩上榜") < h.indexOf("社区金榜"));
+  assert.deepEqual([enter.doc.activeElement.id, enter.doc.activeElement.focusOpts?.preventScroll, enter.byId["lb-body"].scrollTop], ["btn-lb-submit-exam", true, 0]);
+  enter.byId["lb-body"].scrollTop = 180;
+  g.resolve(okJson({ entries: [], total: 0 })); await openP; await flush();
+  assert.equal(enter.byId["lb-body"].scrollTop, 180);
 });
