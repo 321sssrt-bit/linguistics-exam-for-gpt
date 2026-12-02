@@ -80,6 +80,7 @@
   };
   let selectedPackId = null;
   let attemptSeq = 0;
+  let saveSeq = 0;
 
   // Pure-JS SHA-256 fallback (for non-secure contexts like file:// or plain HTTP LAN)
   function sha256Fallback(str) {
@@ -196,11 +197,9 @@
       objMax: g.objMax,
       part1Score: part1.earned,
       part1Max: part1.max,
-      totalCount: g.totalCount,
       paperId: state.currentPaperId,
       paperLabel: (state.paper.meta && state.paper.meta.paperLabel) || state.currentPaperId,
       paperSha256: state.paperSha256,
-      peekedAnswers: false,
       rageQuit: Boolean(state.rageQuit),
       date: formatDateYmd(now),
       timestamp: now.getTime(),
@@ -703,7 +702,8 @@
           }
         }
         if (state.submitted) {
-          await saveOrUpdateCurrentAttempt();
+          const saved = await saveOrUpdateCurrentAttempt();
+          if (!saved) return;
         }
         await render();
       });
@@ -871,24 +871,34 @@
 
   async function saveOrUpdateCurrentAttempt() {
     if (!state.paper || !state.submitted) return null;
+    const seq = ++saveSeq;
     const snapshot = state.closedBookSnapshot;
     const paperId = state.currentPaperId;
-    const g = computeGrade();
-    const ansHash = await resolveAnswerSha256(g);
-    // Drop stale async writes if a reset or paper switch happened while hashing.
-    if (snapshot ? state.closedBookSnapshot !== snapshot : !state.submitted || state.currentPaperId !== paperId) {
-      return null;
-    }
-    const part1 = g.bySection.part1 || { earned: 0, max: 20 };
     if (!state.currentAttemptId) {
       state.currentAttemptId = snapshot ? snapshot.attemptId : createAttemptId();
     }
+    const attemptId = snapshot ? snapshot.attemptId : state.currentAttemptId;
+    const isPeeked = snapshot ? false : Boolean(state.peekedAnswers);
+    const rubricIds = Object.keys(state.rubricChecked).filter((id) => state.rubricChecked[id]);
+    const g = computeGrade();
+    const ansHash = await resolveAnswerSha256(g);
+    // Drop stale async writes if a reset, paper switch, or newer save superseded this attempt.
+    if (
+      seq !== saveSeq ||
+      !state.submitted ||
+      state.currentPaperId !== paperId ||
+      state.currentAttemptId !== attemptId ||
+      state.closedBookSnapshot !== snapshot
+    ) {
+      return null;
+    }
+    const part1 = g.bySection.part1 || { earned: 0, max: 20 };
     const now = new Date();
     const record = {
-      id: snapshot ? snapshot.attemptId : state.currentAttemptId,
+      id: attemptId,
       handle: normalizeHandle(state.candidate.name),
-      paperId: snapshot ? snapshot.paperId : state.currentPaperId,
-      paperLabel: snapshot ? snapshot.paperLabel : (state.paper.meta && state.paper.meta.paperLabel) || state.currentPaperId,
+      paperId: snapshot ? snapshot.paperId : paperId,
+      paperLabel: snapshot ? snapshot.paperLabel : (state.paper.meta && state.paper.meta.paperLabel) || paperId,
       totalScore: (snapshot ? snapshot.objScore : g.objScore) + g.writingEarned,
       totalMax: (snapshot ? snapshot.objMax : g.objMax) + g.writingMax,
       objScore: snapshot ? snapshot.objScore : g.objScore,
@@ -897,11 +907,11 @@
       part1Max: snapshot ? snapshot.part1Max : part1.max,
       writingScore: g.writingEarned,
       writingMax: g.writingMax,
-      peekedAnswers: snapshot ? false : Boolean(state.peekedAnswers),
+      peekedAnswers: isPeeked,
       rageQuit: snapshot ? snapshot.rageQuit : Boolean(state.rageQuit),
       answerSha256: ansHash,
       answerString: snapshot ? snapshot.answerString : g.answerString,
-      rubricIds: Object.keys(state.rubricChecked).filter((id) => state.rubricChecked[id]),
+      rubricIds,
       paperSha256: snapshot ? snapshot.paperSha256 : state.paperSha256,
       date: snapshot ? snapshot.date : formatDateYmd(now),
       timestamp: snapshot ? snapshot.timestamp : now.getTime(),
@@ -1750,6 +1760,7 @@
     state.currentAttemptId = null;
     state.lastSubmission = null;
     state.closedBookSnapshot = null;
+    saveSeq += 1;
     state.activeCloze = null;
     state.clozeShowAll = false;
     state.peekedAnswers = false;
@@ -1873,6 +1884,7 @@
     state.currentAttemptId = null;
     state.lastSubmission = null;
     state.closedBookSnapshot = null;
+    saveSeq += 1;
     state.activeCloze = null;
     state.clozeShowAll = false;
     state.peekedAnswers = false;

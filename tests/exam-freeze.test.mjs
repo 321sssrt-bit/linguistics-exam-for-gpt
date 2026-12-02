@@ -34,7 +34,7 @@ async function bootExam() {
   const store = new Map();
   const byId = new Proxy({}, { get: (t, k) => (typeof k === "string" ? (t[k] ??= makeEl(k)) : undefined) });
   for (const id of ["unseal-overlay", "leaderboard-overlay", "cheat-guard-overlay", "rage-quit-overlay"]) byId[id].classList.add("hidden");
-  let dyn = { opts: [], rubrics: [], byId: {} };
+  let dyn = { opts: [], rubrics: [], byId: {} }, holdDigest = null;
   const sheet = byId["exam-sheet"];
   Object.defineProperty(sheet, "innerHTML", {
     set(html) {
@@ -47,9 +47,10 @@ async function bootExam() {
     },
   });
   sheet.querySelectorAll = (sel) => (sel === ".opt-btn" ? dyn.opts : sel === "[data-rubric]" ? dyn.rubrics : []);
+  const subtle = { async digest(alg, data) { if (holdDigest) { const p = holdDigest; holdDigest = null; await p; } return globalThis.crypto.subtle.digest(alg, data); } };
   vm.runInNewContext(examSrc, {
     window: {
-      ExamGrading: grading, crypto: globalThis.crypto, scrollTo: () => {}, print: () => {}, history: { replaceState: () => {} },
+      ExamGrading: grading, crypto: { subtle, getRandomValues: (a) => globalThis.crypto.getRandomValues(a) }, scrollTo: () => {}, print: () => {}, history: { replaceState: () => {} },
       location: { href: "https://example.test/?paper=zebro&skip=1", search: "?paper=zebro&skip=1", hostname: "example.test" },
       localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     },
@@ -62,6 +63,7 @@ async function bootExam() {
   return {
     byId, findOpts, optBtns: () => dyn.opts, writing: () => dyn.byId["writing-input"], rubric: (id) => dyn.rubrics.find((r) => r.dataset.rubric === id),
     scores: () => JSON.parse(store.get("gpt_exam_local_scores_v1") || "[]"),
+    pauseNextDigest: () => { let release; holdDigest = new Promise((r) => { release = r; }); return release; },
     pick: async (pairs) => { for (const [q, k] of pairs) await findOpts(q, k)[0].click(); },
     submit: async () => { await byId["btn-submit"].click(); await flush(); },
     reset: async () => { await byId["btn-reset"].click(); await flush(); },
@@ -82,37 +84,35 @@ test("closed-book submit freezes objective snapshot, keeps subjective rubric edi
   await flush();
   assert.deepEqual(app.scores(), [snap]);
   assert.equal(app.writing().disabled, false);
-  app.writing().value = "结论先行：测试还没过，改动仍在工作区。";
-  await app.writing().fire("input");
+  app.writing().value = "结论先行：测试还没过，改动仍在工作区。"; await app.writing().fire("input");
   const r1 = app.rubric("r1");
-  assert.equal(r1.disabled, false);
-  r1.checked = true;
-  await r1.fire("change");
-  await flush();
+  assert.equal(r1.disabled, false); r1.checked = true; await r1.fire("change"); await flush();
   const [graded] = app.scores();
   assert.deepEqual([app.scores().length, graded.id, graded.objScore, graded.part1Score, graded.answerString, graded.answerSha256, graded.peekedAnswers, graded.writingScore, graded.totalScore, graded.rubricIds], [1, snap.id, snap.objScore, snap.part1Score, snap.answerString, snap.answerSha256, false, 3, snap.objScore + 3, ["r1"]]);
   const srv = gradeSubmission(paper, graded.answerString, graded.rubricIds);
   assert.deepEqual([srv.totalScore, sha256(srv.answerString)], [graded.totalScore, graded.answerSha256]);
   await app.reset();
   assert.ok(!app.byId["btn-submit"].disabled && app.optBtns().every((b) => !b.disabled));
-  await app.pick([[5, "B"], [40, "B"]]);
-  await app.submit();
+  await app.pick([[5, "B"], [40, "B"]]); await app.submit();
   const [second, first] = app.scores();
   assert.deepEqual([app.scores().length, first], [2, graded]);
   assert.ok(second.id !== graded.id && second.answerString !== graded.answerString);
 });
 
-test("open-book mode remains unfrozen with peekedAnswers hash intact", async () => {
+test("open-book stays unfrozen and delayed open-book saves cannot overwrite a later closed-book record", async () => {
   const app = await bootExam();
-  await app.byId["btn-cheat-confirm"].click();
-  await flush();
-  await app.pick([[5, "A"]]);
-  await app.submit();
+  await app.byId["btn-cheat-confirm"].click(); await flush();
+  await app.pick([[5, "A"]]); await app.submit();
   const [open1] = app.scores();
   assert.deepEqual([app.optBtns().some((b) => b.disabled), open1.peekedAnswers, open1.answerSha256], [false, true, sha256(`${open1.answerString}|PEEKED`)]);
-  await app.pick([[5, "B"]]);
-  await flush();
+  await app.pick([[5, "B"]]); await flush();
   const [open2] = app.scores();
   assert.deepEqual([open2.id, open2.answerSha256], [open1.id, sha256(`${open2.answerString}|PEEKED`)]);
   assert.notEqual(open2.answerString, open1.answerString);
+  await app.reset(); await app.byId["btn-cheat-confirm"].click(); await flush();
+  await app.pick([[5, "B"]]); const release = app.pauseNextDigest(); const staleSave = app.byId["btn-submit"].click();
+  await app.reset(); await app.pick([[5, "A"]]); await app.submit();
+  const [closed] = app.scores(); release(); await staleSave; await flush();
+  assert.deepEqual(app.scores(), [closed, open2]);
+  assert.deepEqual([closed.peekedAnswers, closed.answerSha256], [false, sha256(closed.answerString)]);
 });
