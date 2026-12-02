@@ -38,6 +38,7 @@
     leaderboardApiError: "",
     currentAttemptId: null,
     lastSubmission: null,
+    closedBookSnapshot: null,
     activeCloze: null,
     clozeShowAll: false,
     peekedAnswers: false,
@@ -78,6 +79,7 @@
     rageCopyFeedback: document.getElementById("rage-copy-feedback"),
   };
   let selectedPackId = null;
+  let attemptSeq = 0;
 
   // Pure-JS SHA-256 fallback (for non-secure contexts like file:// or plain HTTP LAN)
   function sha256Fallback(str) {
@@ -158,8 +160,76 @@
   // Grading lives in assets/grading.js so the leaderboard server can reuse it verbatim.
   const { getAllObjectiveQuestions } = window.ExamGrading;
 
+  function createAttemptId() {
+    attemptSeq += 1;
+    return `${Date.now()}-${attemptSeq}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function isClosedBookFrozen() {
+    return Boolean(state.closedBookSnapshot);
+  }
+
+  function getEffectiveAnswers() {
+    return state.closedBookSnapshot ? state.closedBookSnapshot.answers : state.answers;
+  }
+
   function computeGrade() {
-    return window.ExamGrading.gradePaper(state.paper, state.answers, state.rubricChecked);
+    return window.ExamGrading.gradePaper(state.paper, getEffectiveAnswers(), state.rubricChecked);
+  }
+
+  function freezeClosedBookSnapshot() {
+    if (!state.paper || state.peekedAnswers || state.closedBookSnapshot) return state.closedBookSnapshot;
+    const frozenAnswers = Object.freeze({ ...state.answers });
+    state.answers = frozenAnswers;
+    const g = window.ExamGrading.gradePaper(state.paper, frozenAnswers, {});
+    const part1 = g.bySection.part1 || { earned: 0, max: 20 };
+    const now = new Date();
+    const attemptId = state.currentAttemptId || createAttemptId();
+    state.currentAttemptId = attemptId;
+    const snapshot = {
+      attemptId,
+      answers: frozenAnswers,
+      answerString: g.answerString,
+      answerSha256: "",
+      answerSha256Promise: null,
+      objScore: g.objScore,
+      objMax: g.objMax,
+      part1Score: part1.earned,
+      part1Max: part1.max,
+      totalCount: g.totalCount,
+      paperId: state.currentPaperId,
+      paperLabel: (state.paper.meta && state.paper.meta.paperLabel) || state.currentPaperId,
+      paperSha256: state.paperSha256,
+      peekedAnswers: false,
+      rageQuit: Boolean(state.rageQuit),
+      date: formatDateYmd(now),
+      timestamp: now.getTime(),
+    };
+    snapshot.answerSha256Promise = sha256Hex(snapshot.answerString).then((hash) => {
+      snapshot.answerSha256 = hash;
+      return hash;
+    });
+    state.closedBookSnapshot = snapshot;
+    return snapshot;
+  }
+
+  async function resolveAnswerSha256(g) {
+    if (state.closedBookSnapshot) {
+      return state.closedBookSnapshot.answerSha256 || (await state.closedBookSnapshot.answerSha256Promise);
+    }
+    const hashInput = state.peekedAnswers ? `${g.answerString}|PEEKED` : g.answerString;
+    return sha256Hex(hashInput);
+  }
+
+  async function submitCurrentExam() {
+    if (!state.paper) return null;
+    if (isClosedBookFrozen()) return state.lastSubmission;
+    state.submitted = true;
+    if (!state.peekedAnswers) freezeClosedBookSnapshot();
+    const record = await saveOrUpdateCurrentAttempt();
+    if (!record) return null;
+    await render();
+    return record;
   }
 
   function getRank(total) {
@@ -172,7 +242,10 @@
   function updateToolbar() {
     if (!state.paper) return;
     const qs = getAllObjectiveQuestions(state.paper);
-    const answered = qs.filter((q) => Boolean(state.answers[q.number])).length;
+    const answers = getEffectiveAnswers();
+    const answered = qs.filter((q) => Boolean(answers[q.number])).length;
+    const frozen = isClosedBookFrozen();
+    const isPeeked = frozen ? false : state.peekedAnswers;
     els.progress.textContent = `${answered} / ${qs.length}`;
     if (state.submitted) {
       const g = computeGrade();
@@ -182,8 +255,14 @@
       els.scorePill.textContent = "未交卷";
       els.scorePill.classList.remove("graded");
     }
+    if (els.btnSubmit) {
+      els.btnSubmit.disabled = frozen;
+    }
+    if (els.btnRageSubmit) {
+      els.btnRageSubmit.disabled = frozen;
+    }
     if (els.btnLbEnter) {
-      const ready = state.submitted && !state.peekedAnswers;
+      const ready = state.submitted && !isPeeked;
       els.btnLbEnter.classList.toggle("ready", ready);
       els.btnLbEnter.title = ready
         ? "成绩已出炉：署名后提交，服务器复核后登上金榜"
@@ -194,7 +273,8 @@
   }
 
   function renderOptionButtons(q, compactClass) {
-    const chosen = state.answers[q.number];
+    const locked = isClosedBookFrozen();
+    const chosen = getEffectiveAnswers()[q.number];
     return `
       <div class="options-list ${compactClass || ""}">
         ${q.options.map((opt) => {
@@ -206,7 +286,7 @@
             cls += " selected";
           }
           return `
-            <button type="button" class="${cls}" data-q="${esc(q.number)}" data-key="${esc(opt.key)}">
+            <button type="button" class="${cls}" data-q="${esc(q.number)}" data-key="${esc(opt.key)}"${locked ? " disabled" : ""}>
               <span class="opt-letter">${esc(opt.key)}.</span>
               <span>${formatInline(opt.text)}</span>
             </button>
@@ -218,7 +298,7 @@
 
   function renderAnalysis(q) {
     if (!state.submitted && !state.printWithKey) return "";
-    const chosen = state.answers[q.number];
+    const chosen = getEffectiveAnswers()[q.number];
     const ok = chosen === q.answer;
     const verdict = state.submitted
       ? (chosen ? (ok ? `<span class="verdict-tag ok">✓ 回答正确（+${esc(q.points)} 分）</span>` : `<span class="verdict-tag err">✗ 你的选择：${esc(chosen)} ｜ 正确答案：${esc(q.answer)}</span>`) : `<span class="verdict-tag err">○ 未作答 ｜ 正确答案：${esc(q.answer)}</span>`)
@@ -319,13 +399,14 @@
       const activeNum = state.activeCloze && qMap[state.activeCloze] ? state.activeCloze : qNums[0];
       const activeQ = qMap[activeNum];
       const activeIdx = qNums.indexOf(activeNum);
-      const answeredCount = qNums.filter((n) => Boolean(state.answers[n])).length;
+      const answers = getEffectiveAnswers();
+      const answeredCount = qNums.filter((n) => Boolean(answers[n])).length;
 
       const renderedParagraphs = sub.paragraphs.map((para) => {
         const html = formatInline(para).replace(/\{\{(\d+)\}\}/g, (_, numStr) => {
           const num = Number(numStr);
           const q = qMap[num];
-          const chosen = state.answers[num];
+          const chosen = answers[num];
           let label = ` ${num} `;
           let cls = "cloze-blank";
           if (chosen && q) {
@@ -352,7 +433,7 @@
             <div class="cloze-chips" role="tablist" aria-label="完形空位切换">
               ${qNums.map((num) => {
                 const q = qMap[num];
-                const chosen = state.answers[num];
+                const chosen = answers[num];
                 let chipCls = "cloze-chip";
                 if (num === activeNum) chipCls += " active";
                 if (chosen) chipCls += " answered";
@@ -466,10 +547,12 @@
 
   async function renderScorecardHtml() {
     if (!state.submitted) return "";
+    const snapshot = state.closedBookSnapshot;
     const g = computeGrade();
     const rank = getRank(g.total);
-    const hashInput = state.peekedAnswers ? `${g.answerString}|PEEKED` : g.answerString;
-    const ansHash = await sha256Hex(hashInput);
+    const ansHash = await resolveAnswerSha256(g);
+    const answerString = snapshot ? snapshot.answerString : g.answerString;
+    const isPeeked = snapshot ? false : Boolean(state.peekedAnswers);
     const candRaw = `${state.candidate.name}${state.candidate.seat}${state.candidate.room}`;
     const candHash = candRaw ? await sha256Hex(candRaw) : "（未填写考生信息，跳过摘要）";
     const shareLines = [
@@ -477,7 +560,7 @@
       `成绩：${g.total} / ${g.totalMax}（客观 ${g.objScore}/${g.objMax} + 写作自评 ${g.writingEarned}/${g.writingMax}）`,
       `定级：${rank.title}`,
     ];
-    if (state.peekedAnswers) {
+    if (isPeeked) {
       shareLines.push("考场状态：开卷参考（交卷前曾提前开启「含解析」，不计入闭卷金榜）");
     }
     if (state.rageQuit) {
@@ -501,7 +584,7 @@
         </div>`
       : "";
 
-    const peekNoticeHtml = state.peekedAnswers
+    const peekNoticeHtml = isPeeked
       ? `<div class="anti-cheat-banner">
           <strong>考场防作弊标记 · 开卷参考：</strong>你在交卷前曾提前开启「含解析」，本次成绩与 SHA-256 已标记为开卷模式，<strong>不计入常规闭卷金榜</strong>。点击顶栏「重做」可重新开始干净闭卷挑战。
         </div>`
@@ -527,14 +610,14 @@
         </div>
         ${benchHtml}
         <div class="sha-report">
-          <div><strong>选择题作答串（1–${esc(g.totalCount)}）：</strong>${esc(g.answerString)}${state.peekedAnswers ? " （已标记开卷）" : ""}</div>
+          <div><strong>选择题作答串（1–${esc(g.totalCount)}）：</strong>${esc(answerString)}${isPeeked ? " （已标记开卷）" : ""}</div>
           <div><strong>作答 SHA-256：</strong>${ansHash}</div>
           <div><strong>考生信息 SHA-256：</strong>${candHash}</div>
           <div><strong>试卷源码 SHA-256：</strong>${state.paperSha256}</div>
         </div>
         <div class="scorecard-actions">
           <button type="button" class="btn btn-primary" id="btn-copy-share" data-share="${esc(shareText)}">复制战报（晒分用）</button>
-          <button type="button" class="btn btn-secondary" id="btn-open-leaderboard">${state.peekedAnswers ? "查看金榜（本次开卷不登榜）" : "查看金榜 / 提交成绩上榜"}</button>
+          <button type="button" class="btn btn-secondary" id="btn-open-leaderboard">${isPeeked ? "查看金榜（本次开卷不登榜）" : "查看金榜 / 提交成绩上榜"}</button>
           <button type="button" class="btn btn-secondary" id="btn-switch-pack">启封其他卷册</button>
           <span class="copy-feedback" id="copy-feedback"></span>
         </div>
@@ -604,7 +687,7 @@
   function bindSheetEvents() {
     els.sheet.querySelectorAll(".opt-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (state.printMode) return;
+        if (state.printMode || isClosedBookFrozen()) return;
         const qNum = Number(btn.dataset.q);
         state.answers[qNum] = btn.dataset.key;
         const wb = btn.closest("#cloze-workbench");
@@ -675,7 +758,8 @@
       chk.addEventListener("change", async (e) => {
         state.rubricChecked[e.target.dataset.rubric] = e.target.checked;
         if (state.submitted) {
-          await saveOrUpdateCurrentAttempt();
+          const saved = await saveOrUpdateCurrentAttempt();
+          if (!saved) return;
         }
         await render();
       });
@@ -787,35 +871,40 @@
 
   async function saveOrUpdateCurrentAttempt() {
     if (!state.paper || !state.submitted) return null;
+    const snapshot = state.closedBookSnapshot;
+    const paperId = state.currentPaperId;
     const g = computeGrade();
-    const hashInput = state.peekedAnswers ? `${g.answerString}|PEEKED` : g.answerString;
-    const ansHash = await sha256Hex(hashInput);
+    const ansHash = await resolveAnswerSha256(g);
+    // Drop stale async writes if a reset or paper switch happened while hashing.
+    if (snapshot ? state.closedBookSnapshot !== snapshot : !state.submitted || state.currentPaperId !== paperId) {
+      return null;
+    }
     const part1 = g.bySection.part1 || { earned: 0, max: 20 };
     if (!state.currentAttemptId) {
-      state.currentAttemptId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      state.currentAttemptId = snapshot ? snapshot.attemptId : createAttemptId();
     }
     const now = new Date();
     const record = {
-      id: state.currentAttemptId,
+      id: snapshot ? snapshot.attemptId : state.currentAttemptId,
       handle: normalizeHandle(state.candidate.name),
-      paperId: state.currentPaperId,
-      paperLabel: (state.paper.meta && state.paper.meta.paperLabel) || state.currentPaperId,
-      totalScore: g.total,
-      totalMax: g.totalMax,
-      objScore: g.objScore,
-      objMax: g.objMax,
-      part1Score: part1.earned,
-      part1Max: part1.max,
+      paperId: snapshot ? snapshot.paperId : state.currentPaperId,
+      paperLabel: snapshot ? snapshot.paperLabel : (state.paper.meta && state.paper.meta.paperLabel) || state.currentPaperId,
+      totalScore: (snapshot ? snapshot.objScore : g.objScore) + g.writingEarned,
+      totalMax: (snapshot ? snapshot.objMax : g.objMax) + g.writingMax,
+      objScore: snapshot ? snapshot.objScore : g.objScore,
+      objMax: snapshot ? snapshot.objMax : g.objMax,
+      part1Score: snapshot ? snapshot.part1Score : part1.earned,
+      part1Max: snapshot ? snapshot.part1Max : part1.max,
       writingScore: g.writingEarned,
       writingMax: g.writingMax,
-      peekedAnswers: Boolean(state.peekedAnswers),
-      rageQuit: Boolean(state.rageQuit),
+      peekedAnswers: snapshot ? false : Boolean(state.peekedAnswers),
+      rageQuit: snapshot ? snapshot.rageQuit : Boolean(state.rageQuit),
       answerSha256: ansHash,
-      answerString: g.answerString,
+      answerString: snapshot ? snapshot.answerString : g.answerString,
       rubricIds: Object.keys(state.rubricChecked).filter((id) => state.rubricChecked[id]),
-      paperSha256: state.paperSha256,
-      date: formatDateYmd(now),
-      timestamp: now.getTime(),
+      paperSha256: snapshot ? snapshot.paperSha256 : state.paperSha256,
+      date: snapshot ? snapshot.date : formatDateYmd(now),
+      timestamp: snapshot ? snapshot.timestamp : now.getTime(),
     };
     state.lastSubmission = record;
 
@@ -1403,10 +1492,8 @@
       submitExamBtn.addEventListener("click", async () => {
         if (state.submitted) return;
         submitExamBtn.disabled = true;
-        state.submitted = true;
         state.lbSubmitAttemptId = null;
-        await saveOrUpdateCurrentAttempt();
-        await render();
+        await submitCurrentExam();
         if (!els.lbOverlay.classList.contains("hidden")) {
           renderLeaderboardModal();
           focusLeaderboardSubmit();
@@ -1662,6 +1749,7 @@
     state.submitted = false;
     state.currentAttemptId = null;
     state.lastSubmission = null;
+    state.closedBookSnapshot = null;
     state.activeCloze = null;
     state.clozeShowAll = false;
     state.peekedAnswers = false;
@@ -1784,6 +1872,7 @@
     state.submitted = false;
     state.currentAttemptId = null;
     state.lastSubmission = null;
+    state.closedBookSnapshot = null;
     state.activeCloze = null;
     state.clozeShowAll = false;
     state.peekedAnswers = false;
@@ -1826,6 +1915,10 @@
 
   if (els.btnCheatConfirm) {
     els.btnCheatConfirm.addEventListener("click", () => {
+      if (isClosedBookFrozen()) {
+        closeCheatGuard();
+        return;
+      }
       state.peekedAnswers = true;
       state.printWithKey = true;
       if (els.togglePrintKey) els.togglePrintKey.checked = true;
@@ -1852,9 +1945,9 @@
   if (els.btnRageSubmit) {
     els.btnRageSubmit.addEventListener("click", async () => {
       closeRageQuitStamp();
-      state.submitted = true;
-      await saveOrUpdateCurrentAttempt();
-      await render();
+      if (isClosedBookFrozen()) return;
+      const record = await submitCurrentExam();
+      if (!record) return;
       const sc = document.getElementById("scorecard");
       if (sc) sc.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -1902,9 +1995,9 @@
   });
 
   els.btnSubmit.addEventListener("click", async () => {
-    state.submitted = true;
-    await saveOrUpdateCurrentAttempt();
-    await render();
+    if (isClosedBookFrozen()) return;
+    const record = await submitCurrentExam();
+    if (!record) return;
     const sc = document.getElementById("scorecard");
     if (sc) sc.scrollIntoView({ behavior: "smooth", block: "start" });
   });
