@@ -17,9 +17,9 @@ function makeEl(doc, id = "", init = {}) {
   const ls = {}, cls = new Set(), noop = () => {};
   const el = {
     id, tagName: (init.tagName || "DIV").toUpperCase(), value: init.value ?? "", textContent: init.textContent ?? "", href: init.href ?? "", open: Boolean(init.open),
-    disabled: Boolean(init.disabled), checked: Boolean(init.checked), inert: false, scrollTop: 0, focusOpts: null, dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
+    disabled: Boolean(init.disabled), checked: Boolean(init.checked), inert: false, scrollTop: 0, focusOpts: null, scrolledIntoView: false, dataset: init.dataset || {}, offsetWidth: 0, selectionStart: null, selectionEnd: null, selectionDirection: "none",
     classList: { add: (...a) => a.forEach((c) => cls.add(c)), remove: (...a) => a.forEach((c) => cls.delete(c)), toggle: (c, f) => ((f ?? !cls.has(c)) ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) },
-    addEventListener: (t, fn) => (ls[t] ||= []).push(fn), setAttribute: noop, closest: () => null, scrollIntoView: noop, querySelectorAll: () => [], querySelector: () => null, contains: (n) => n === el,
+    addEventListener: (t, fn) => (ls[t] ||= []).push(fn), setAttribute: noop, closest: () => null, scrollIntoView: () => { el.scrolledIntoView = true; }, querySelectorAll: () => [], querySelector: () => null, contains: (n) => n === el,
     focus(opts) { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.focusOpts = opts || null; } },
     select() { if (!el.disabled && !init.isHidden?.()) { doc.activeElement = el; el.selectionStart = 0; el.selectionEnd = String(el.value).length; } },
     setSelectionRange(s, e, d = "none") { el.selectionStart = s; el.selectionEnd = e; el.selectionDirection = d; },
@@ -108,7 +108,9 @@ test("binds '提交中' strictly to the pending attempt; pre-submit copy and leg
   await app.byId["btn-lb-enter"].click(); await flush();
   assert.doesNotMatch(app.html(), /直接交卷并上榜|交卷并上榜/); assert.match(app.el("btn-lb-submit-exam").textContent, /本地交卷.*署名/); assert.match(app.html(), /本地交卷不会自动上传/);
   assert.equal(app.picks().filter((b) => b.dataset.lbPick === "old1").length, 0); assert.match(app.html(), /不可在线补交.*缺少完整答题字符串/s);
+  app.byId["lb-body"].scrollTop = 320;
   await app.picks().find((b) => b.dataset.lbPick === "h1").click(); await flush(); assert.match(app.html(), /已选中/); assert.doesNotMatch(app.html(), /提交中|正在提交/);
+  assert.deepEqual([app.byId["lb-body"].scrollTop, app.doc.activeElement.id, app.doc.activeElement.focusOpts?.preventScroll, app.doc.activeElement.scrolledIntoView], [320, "lb-handle-input", false, true]);
   const submitP = app.el("btn-lb-submit-online").click(); await flush(); assert.match(app.html(), /提交中/);
   await app.byId["btn-lb-close"].click(); await app.reset(); await app.submit(); await app.byId["btn-lb-enter"].click(); await flush();
   assert.deepEqual([app.picks().some((b) => b.dataset.lbPick === "h1"), app.el("btn-clear-local-scores").disabled], [false, true]);

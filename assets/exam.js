@@ -1230,13 +1230,16 @@
     return false;
   }
 
-  // Focus the first actionable control of the submit section without scrolling past the top benchmark.
-  function focusLeaderboardSubmit() {
+  // Focus the first actionable control of the submit section; preventScroll defaults to true so opening keeps the top benchmark visible.
+  function focusLeaderboardSubmit({ preventScroll = true } = {}) {
     const ids = ["lb-handle-input", "btn-lb-pick-best", "btn-lb-submit-exam", "btn-lb-open-paper", "btn-lb-clean-retry"];
     for (const id of ids) {
       const el = document.getElementById(id);
       if (!el || el.disabled) continue;
-      el.focus({ preventScroll: true });
+      el.focus({ preventScroll });
+      if (!preventScroll) {
+        ((typeof el.closest === "function" && el.closest(".lb-submit-card")) || el).scrollIntoView({ block: "nearest" });
+      }
       if (id === "lb-handle-input" && typeof el.select === "function") el.select();
       return true;
     }
@@ -1700,9 +1703,8 @@
         state.lbSubmitAttemptId = btn.dataset.lbPick;
         state.leaderboardFocusSubmit = true;
         state.lbSubmit = { pending: false, attemptId: null, record: null, message: "", fallbackOpen: false };
-        renderLeaderboardModal({ syncFallback: false, resetScroll: true });
-        focusLeaderboardSubmit();
-        els.lbBody.scrollTop = 0;
+        renderLeaderboardModal({ syncFallback: false });
+        focusLeaderboardSubmit({ preventScroll: false });
       });
     });
     const targetResetBtn = document.getElementById("btn-lb-target-reset");
